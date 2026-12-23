@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from "react";
 import { Toaster, toast } from "react-hot-toast";
 import { createClient } from "@/lib/auth/client";
 
@@ -243,7 +243,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     return () => {
       supabase.removeChannel(taskSubscription);
     };
-  }, [currentUser]);
+  }, [currentUser?.id, currentUser?.name, currentUser?.email]);
 
   // Automated Background Reminder Poller
   useEffect(() => {
@@ -329,25 +329,29 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
       }
     };
     
-    // Check immediately, then every 60 seconds
+    // Check immediately, then every 60 seconds when tab is visible
     checkReminders();
-    const intervalId = setInterval(checkReminders, 60000);
+    const intervalId = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        checkReminders();
+      }
+    }, 60000);
     
     return () => clearInterval(intervalId);
-  }, [currentUser]);
+  }, [currentUser?.id, currentUser?.name, currentUser?.email]);
 
-  const login = (user: User) => {
+  const login = useCallback((user: User) => {
     // Legacy mock login - now handled by supabase in /login
     setCurrentUser(user);
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     await supabase.auth.signOut();
     setCurrentUser(null);
     window.location.href = "/login";
-  };
+  }, [supabase]);
 
-  const updateUser = async (updates: Partial<User>) => {
+  const updateUser = useCallback(async (updates: Partial<User>) => {
     if (currentUser) {
       setCurrentUser({ ...currentUser, ...updates });
 
@@ -377,7 +381,19 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  };
+  }, [currentUser, supabase]);
+
+  const contextValue = useMemo(
+    () => ({
+      role: currentUser?.role || ('employee' as Role),
+      currentUser,
+      login,
+      logout,
+      updateUser,
+      onlineUsers,
+    }),
+    [currentUser, login, logout, updateUser, onlineUsers]
+  );
 
   if (!isLoaded) {
     return (
@@ -391,7 +407,7 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   // We rely on middleware to protect routes now, so we just render children
   // The middleware will redirect to /login if there's no session.
   return (
-    <RoleContext.Provider value={{ role: currentUser?.role || 'employee', currentUser, login, logout, updateUser, onlineUsers }}>
+    <RoleContext.Provider value={contextValue}>
       {children}
     </RoleContext.Provider>
   );

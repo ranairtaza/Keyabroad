@@ -133,7 +133,7 @@ export default function Header() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [currentUser]);
+  }, [currentUser?.name]);
 
   const markAsRead = async (id: string) => {
     await fetch('/api/notify/read', {

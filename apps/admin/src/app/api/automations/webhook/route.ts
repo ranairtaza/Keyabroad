@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 
-// Privileged Supabase client to process automated workflow tasks. Requires SUPABASE_SECRET_KEY.
+// Privileged Supabase client to process automated workflow tasks.
 function getAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const secretKey = process.env.SUPABASE_SECRET_KEY;
+  const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !secretKey) {
-    throw new Error('Server configuration error: SUPABASE_SECRET_KEY is required for privileged automation operations.');
+    throw new Error('Server configuration error: SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY is required for privileged automation operations.');
   }
   return createClient(url, secretKey, {
     auth: { autoRefreshToken: false, persistSession: false },

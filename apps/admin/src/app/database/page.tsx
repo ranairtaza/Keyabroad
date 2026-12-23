@@ -43,6 +43,12 @@ export default function StudentDatabasePage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | { mode: "single"; id: string; name?: string }
+    | { mode: "bulk"; ids: string[] }
+    | null
+  >(null);
+  const isFetchingRef = useRef(false);
   const { role } = useRole();
   
   // Add Student Modal State
@@ -82,19 +88,28 @@ export default function StudentDatabasePage() {
     initial_fee_months: "1"
   });
 
-  const fetchStudents = async () => {
-    setIsLoading(true);
-    const { data, error } = await supabase
-      .from('students')
-      .select('*')
-      .order('created_at', { ascending: false });
+  const fetchStudents = async (silent = false) => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    if (!silent) setIsLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('students')
+        .select('*')
+        .order('created_at', { ascending: false });
 
-    if (error) {
-      toast.error('Failed to load database');
-    } else {
-      setStudents(data || []);
+      if (error) {
+        if (!silent) toast.error('Failed to load database');
+      } else {
+        const rows = data || [];
+        setStudents(rows);
+        const validIds = new Set(rows.map((r: StudentRecord) => r.id));
+        setSelectedIds((prev) => prev.filter((id) => validIds.has(id)));
+      }
+    } finally {
+      isFetchingRef.current = false;
+      if (!silent) setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const deleteStudentsByIds = async (ids: string[]) => {
@@ -110,44 +125,53 @@ export default function StudentDatabasePage() {
     return result as { success: boolean; deletedCount: number; deletedIds: string[] };
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = (student: StudentRecord) => {
     if (role !== "owner") {
       toast.error("Access Denied: Only Admin or Owner can delete records.");
       return;
     }
-    if (!window.confirm("Are you sure you want to permanently delete this record? This cannot be undone.")) return;
-
-    setDeletingId(id);
-    try {
-      await deleteStudentsByIds([id]);
-      setSelectedIds((prev) => prev.filter((selectedId) => selectedId !== id));
-      toast.success("Record deleted");
-      await fetchStudents();
-    } catch (err: any) {
-      toast.error(`Error deleting: ${err.message}`);
-    } finally {
-      setDeletingId(null);
-    }
+    setDeleteConfirm({ mode: "single", id: student.id, name: student.name });
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     if (role !== "owner") {
       toast.error("Access Denied: Only Admin or Owner can delete records.");
       return;
     }
     if (selectedIds.length === 0) return;
-    if (!window.confirm(`Are you sure you want to permanently delete ${selectedIds.length} selected student record(s)? This cannot be undone.`)) return;
+    setDeleteConfirm({ mode: "bulk", ids: [...selectedIds] });
+  };
 
-    setIsBulkDeleting(true);
-    try {
-      const result = await deleteStudentsByIds(selectedIds);
-      toast.success(`Deleted ${result.deletedCount} student record(s)`);
-      setSelectedIds([]);
-      await fetchStudents();
-    } catch (err: any) {
-      toast.error(`Bulk delete failed: ${err.message}`);
-    } finally {
-      setIsBulkDeleting(false);
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirm) return;
+    const target = deleteConfirm;
+
+    if (target.mode === "single") {
+      setDeletingId(target.id);
+      try {
+        await deleteStudentsByIds([target.id]);
+        setSelectedIds((prev) => prev.filter((selectedId) => selectedId !== target.id));
+        setDeleteConfirm(null);
+        toast.success("Record deleted");
+        await fetchStudents(true);
+      } catch (err: any) {
+        toast.error(`Error deleting: ${err.message}`);
+      } finally {
+        setDeletingId(null);
+      }
+    } else {
+      setIsBulkDeleting(true);
+      try {
+        const result = await deleteStudentsByIds(target.ids);
+        setSelectedIds([]);
+        setDeleteConfirm(null);
+        toast.success(`Deleted ${result.deletedCount} student record(s)`);
+        await fetchStudents(true);
+      } catch (err: any) {
+        toast.error(`Bulk delete failed: ${err.message}`);
+      } finally {
+        setIsBulkDeleting(false);
+      }
     }
   };
 
@@ -166,8 +190,12 @@ export default function StudentDatabasePage() {
   };
 
   useEffect(() => {
-    fetchStudents();
-    const interval = setInterval(fetchStudents, 15000);
+    fetchStudents(false);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchStudents(true);
+      }
+    }, 15000);
     return () => clearInterval(interval);
   }, []);
 
@@ -487,7 +515,7 @@ export default function StudentDatabasePage() {
                           <Calendar size={12} /> Follow-up
                         </button>
                         <button
-                          onClick={() => handleDelete(student.id)}
+                          onClick={() => handleDelete(student)}
                           disabled={deletingId === student.id || isBulkDeleting}
                           className="flex items-center justify-center gap-1 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white disabled:opacity-50 px-3 py-1.5 rounded-lg border border-red-500/30 hover:border-red-500 transition-colors text-xs font-bold"
                         >
@@ -716,8 +744,67 @@ export default function StudentDatabasePage() {
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}
         student={selectedStudentForProfile}
-        onUpdate={fetchStudents}
+        onUpdate={() => fetchStudents(true)}
       />
+
+      {/* Non-blocking Delete Confirmation Modal */}
+      <AnimatePresence>
+        {deleteConfirm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <Trash2 size={20} className="text-red-500" />
+                  {deleteConfirm.mode === "bulk"
+                    ? `Delete ${deleteConfirm.ids.length} Student Records?`
+                    : "Delete Student Record?"}
+                </h3>
+                <button
+                  onClick={() => setDeleteConfirm(null)}
+                  disabled={Boolean(deletingId) || isBulkDeleting}
+                  className="text-slate-400 hover:text-white transition-colors"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <p className="text-sm text-slate-300">
+                {deleteConfirm.mode === "bulk"
+                  ? `Are you sure you want to permanently delete ${deleteConfirm.ids.length} selected student record(s)? This cannot be undone.`
+                  : `Are you sure you want to permanently delete ${deleteConfirm.name || "this student"}? This cannot be undone.`}
+              </p>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirm(null)}
+                  disabled={Boolean(deletingId) || isBulkDeleting}
+                  className="px-4 py-2 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={executeConfirmedDelete}
+                  disabled={Boolean(deletingId) || isBulkDeleting}
+                  className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-bold transition-colors flex items-center gap-2"
+                >
+                  <Trash2 size={16} />
+                  {deletingId || isBulkDeleting ? "Deleting..." : "Confirm Delete"}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

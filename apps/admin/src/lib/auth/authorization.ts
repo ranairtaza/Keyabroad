@@ -1,17 +1,4 @@
-import { createClient as createServerClient } from '@/lib/auth/server';
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-
-function getAdminClient() {
-  const secretKey = process.env.SUPABASE_SECRET_KEY;
-  if (!secretKey) {
-    throw new Error('Server configuration error: SUPABASE_SECRET_KEY is required for privileged employee resolution.');
-  }
-  return createClient(supabaseUrl, secretKey, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
-}
+import { createClient as createServerClient, createAdminClient } from '@/lib/auth/server';
 
 export class AuthenticationError extends Error {
   constructor(message = 'Unauthorized') {
@@ -67,7 +54,7 @@ export async function resolveCurrentEmployee(): Promise<AuthenticatedEmployee | 
     return null;
   }
 
-  const supabaseAdmin = getAdminClient();
+  const supabaseAdmin = createAdminClient();
 
   let { data: teamMember } = await supabaseAdmin
     .from('team_members')

@@ -34,15 +34,18 @@ export async function createClient() {
 }
 
 /**
- * Creates an admin client with SUPABASE_SECRET_KEY.
- * Fails safely if the secret key is missing.
+ * Creates an admin client with SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY.
+ * Fails safely if both privileged keys are missing.
  */
 export function createAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const secretKey = process.env.SUPABASE_SECRET_KEY
+  const secretKey =
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
 
   if (!url || !secretKey) {
-    throw new Error('Server configuration error: SUPABASE_SECRET_KEY is required for privileged admin operations.')
+    throw new Error(
+      'Server configuration error: SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY is required for privileged admin operations.'
+    )
   }
 
   return createSupabaseClient<Database>(url, secretKey, {

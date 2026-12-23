@@ -23,6 +23,13 @@ export default function MasterRecordsPage() {
 
   const [selectedStudent, setSelectedStudent] = useState<any | null>(null);
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | { mode: "single"; id: string }
+    | { mode: "bulk"; ids: string[] }
+    | null
+  >(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const isFetchingRef = useRef(false);
 
   const customColumns = useMemo(() => {
     const cols = new Set<string>();
@@ -99,18 +106,22 @@ export default function MasterRecordsPage() {
   const canDelete = ["owner", "admin"].includes(role || "") || !!currentUser?.designation?.toLowerCase().includes("ceo");
 
   useEffect(() => {
-    fetchRecords();
+    fetchRecords(false);
 
-    // Auto-refresh polling every 15 seconds
+    // Auto-refresh polling every 15 seconds when tab is visible
     const intervalId = setInterval(() => {
-      fetchRecords();
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchRecords(true);
+      }
     }, 15000);
 
     return () => clearInterval(intervalId);
   }, []);
 
-  async function fetchRecords() {
-    setIsLoading(true);
+  async function fetchRecords(silent = false) {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    if (!silent) setIsLoading(true);
     try {
       const { data: studentsData, error: stuErr } = await supabase
         .from('students')
@@ -134,40 +145,64 @@ export default function MasterRecordsPage() {
         setFollowUps(fuMap);
       }
 
-      setRecords(studentsData || []);
+      const rows = studentsData || [];
+      setRecords(rows);
+      const validIds = new Set(rows.map((r: any) => r.id));
+      setSelectedRows(prev => prev.filter(id => validIds.has(id)));
     } catch (err: any) {
-      toast.error(err.message);
+      if (!silent) toast.error(err.message);
     } finally {
-      setIsLoading(false);
+      isFetchingRef.current = false;
+      if (!silent) setIsLoading(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const deleteStudentsByIds = async (ids: string[]) => {
+    const response = await fetch('/api/students/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result?.error || 'Failed to delete student record(s)');
+    }
+    return result as { success: boolean; deletedCount: number; deletedIds: string[] };
+  };
+
+  const handleDelete = (id: string) => {
     if (!canDelete) {
       toast.error("Access Denied: Only Admin, CEO, or Admission Officer can delete records.");
       return;
     }
-    if (!window.confirm("Are you sure you want to permanently delete this record?")) return;
-    const { error } = await supabase.from('students').delete().eq('id', id);
-    if (error) toast.error(`Error deleting: ${error.message}`);
-    else { toast.success("Record deleted"); fetchRecords();    }
+    setDeleteConfirm({ mode: "single", id });
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     if (!canDelete) return;
-    if (!window.confirm(`Are you sure you want to permanently delete ${selectedRows.length} records?`)) return;
-    
-    setIsLoading(true);
+    if (selectedRows.length === 0) return;
+    setDeleteConfirm({ mode: "bulk", ids: [...selectedRows] });
+  };
+
+  const executeConfirmedDelete = async () => {
+    if (!deleteConfirm) return;
+    setIsDeleting(true);
     try {
-      const { error } = await supabase.from('students').delete().in('id', selectedRows);
-      if (error) throw error;
-      toast.success(`Successfully deleted ${selectedRows.length} records`);
-      setSelectedRows([]);
-      fetchRecords();
+      const idsToDelete = deleteConfirm.mode === "single" ? [deleteConfirm.id] : deleteConfirm.ids;
+      const result = await deleteStudentsByIds(idsToDelete);
+      if (deleteConfirm.mode === "single") {
+        setSelectedRows(prev => prev.filter(id => id !== deleteConfirm.id));
+        toast.success("Record deleted");
+      } else {
+        setSelectedRows([]);
+        toast.success(`Successfully deleted ${result.deletedCount} records`);
+      }
+      setDeleteConfirm(null);
+      await fetchRecords(true);
     } catch (error: any) {
       toast.error(`Delete failed: ${error.message}`);
     } finally {
-      setIsLoading(false);
+      setIsDeleting(false);
     }
   };
 
@@ -574,8 +609,45 @@ export default function MasterRecordsPage() {
           isOpen={!!selectedStudent}
           onClose={() => setSelectedStudent(null)}
           student={selectedStudent}
-          onUpdate={fetchRecords}
+          onUpdate={() => fetchRecords(true)}
         />
+      )}
+
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6 space-y-4">
+            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              <Trash2 size={20} className="text-red-600" />
+              {deleteConfirm.mode === "bulk"
+                ? `Delete ${deleteConfirm.ids.length} Records?`
+                : "Delete Record?"}
+            </h3>
+            <p className="text-sm text-slate-600">
+              {deleteConfirm.mode === "bulk"
+                ? `Are you sure you want to permanently delete ${deleteConfirm.ids.length} selected record(s)? This cannot be undone.`
+                : "Are you sure you want to permanently delete this record? This cannot be undone."}
+            </p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirm(null)}
+                disabled={isDeleting}
+                className="px-4 py-2 rounded-lg text-slate-600 hover:bg-slate-100 text-sm font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={executeConfirmedDelete}
+                disabled={isDeleting}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-sm font-bold flex items-center gap-2"
+              >
+                <Trash2 size={16} />
+                {isDeleting ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
