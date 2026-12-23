@@ -31,11 +31,84 @@ export default function MasterRecordsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const isFetchingRef = useRef(false);
 
+  const normalizeHeader = (key: string) => key.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+
+  const isFollowUpKey = (key: string) => {
+    const norm = normalizeHeader(key);
+    return norm === 'follow up' || norm === 'followup';
+  };
+
+  const isCommentsKey = (key: string) => {
+    const norm = normalizeHeader(key);
+    return norm === 'comments' || norm === 'comment' || norm === 'remarks' || norm === 'remark' || norm === 'notes' || norm === 'note';
+  };
+
+  const parseValidDate = (val: unknown): Date | null => {
+    if (val === null || val === undefined || val === '') return null;
+    if (val instanceof Date) {
+      if (isNaN(val.getTime()) || val.getFullYear() < 2000 || val.getFullYear() > 2100) return null;
+      return val;
+    }
+    if (typeof val === 'number') {
+      if (val < 36526 || val > 73050) return null; // Valid Excel serial dates between 2000 and 2100
+      const d = new Date(Math.round((val - 25569) * 86400 * 1000));
+      return isNaN(d.getTime()) || d.getFullYear() < 2000 ? null : d;
+    }
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) return null;
+      if (/^\d{4,5}(\.\d+)?$/.test(trimmed)) {
+        const serial = parseFloat(trimmed);
+        if (serial >= 36526 && serial <= 73050) {
+          const d = new Date(Math.round((serial - 25569) * 86400 * 1000));
+          return isNaN(d.getTime()) || d.getFullYear() < 2000 ? null : d;
+        }
+        return null;
+      }
+      const parts = trimmed.split(/[-/]/);
+      if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
+        const p1 = parseInt(parts[0], 10);
+        const p2 = parseInt(parts[1], 10);
+        const p3 = parseInt(parts[2], 10);
+        let manualDate: Date;
+        if (p1 > 31) manualDate = new Date(p1, p2 - 1, p3); // YYYY-MM-DD
+        else if (p2 > 12 || p1 > 12) manualDate = new Date(p3, p2 - 1, p1); // DD/MM/YYYY
+        else manualDate = new Date(p3, p2 - 1, p1); // Default DD/MM/YYYY for sheet exports
+        if (!isNaN(manualDate.getTime()) && manualDate.getFullYear() >= 2000 && manualDate.getFullYear() <= 2100) {
+          return manualDate;
+        }
+        return null;
+      }
+      const native = new Date(trimmed);
+      if (!isNaN(native.getTime()) && native.getFullYear() >= 2000 && native.getFullYear() <= 2100) {
+        return native;
+      }
+    }
+    return null;
+  };
+
+  const getCustomFieldValue = (record: any, matcher: (key: string) => boolean): string => {
+    if (!record?.custom_fields || typeof record.custom_fields !== 'object') return '';
+    for (const key of Object.keys(record.custom_fields)) {
+      if (matcher(key) && record.custom_fields[key] !== undefined && record.custom_fields[key] !== null) {
+        const str = String(record.custom_fields[key]).trim();
+        if (str) return str;
+      }
+    }
+    return '';
+  };
+
   const customColumns = useMemo(() => {
     const cols = new Set<string>();
     records.forEach(r => {
       if (r.custom_fields && typeof r.custom_fields === 'object') {
-        Object.keys(r.custom_fields).forEach(k => cols.add(k));
+        Object.keys(r.custom_fields).forEach(k => {
+          const trimmed = k.trim();
+          if (!trimmed || isFollowUpKey(trimmed) || isCommentsKey(trimmed) || normalizeHeader(trimmed) === 'day') {
+            return;
+          }
+          cols.add(k);
+        });
       }
     });
     return Array.from(cols);
@@ -44,8 +117,8 @@ export default function MasterRecordsPage() {
   const availableMonths = useMemo(() => {
     const months = new Set<string>();
     records.forEach(r => {
-      const d = new Date(r.created_at || r.date);
-      if (!isNaN(d.getTime())) {
+      const d = parseValidDate(r.created_at || r.date);
+      if (d) {
         months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
       }
     });
@@ -80,7 +153,8 @@ export default function MasterRecordsPage() {
     let prevTotal = 0;
 
     records.forEach(r => {
-      const date = new Date(r.created_at || r.date);
+      const date = parseValidDate(r.created_at || r.date);
+      if (!date) return;
       const isCurrent = date.getMonth() === targetMonth && date.getFullYear() === targetYear;
       const isPrev = date.getMonth() === prevMonth && date.getFullYear() === prevYear;
 
@@ -220,10 +294,14 @@ export default function MasterRecordsPage() {
 
   const exportExcel = () => {
     const formattedData = filteredRecords.map((r, index) => {
+      const vDate = parseValidDate(r.created_at || r.date);
+      const followUpVal = followUps[r.name] || getCustomFieldValue(r, isFollowUpKey) || 'None';
+      const commentsVal = r.comments || r.notes || getCustomFieldValue(r, isCommentsKey) || '';
+
       const baseObj: any = {
         "Sr.": r.ticket_number || index + 1,
-        "V-Date": new Date(r.created_at || r.date).toLocaleDateString(),
-        "Day": new Date(r.created_at || r.date).toLocaleDateString('en-US', { weekday: 'long' }),
+        "V-Date": vDate ? vDate.toLocaleDateString() : '-',
+        "Day": vDate ? vDate.toLocaleDateString('en-US', { weekday: 'long' }) : '-',
         "Name": r.name,
         "Contact Number": r.phone,
         "Source": r.subagent_name || r.referred_by_subagent || 'Direct',
@@ -234,11 +312,12 @@ export default function MasterRecordsPage() {
         "Budget": r.budget || '',
         "E-Mail": r.email || '',
         "Status": r.status || r.pipeline_type || 'Pending',
-        "Follow Up": followUps[r.name] || 'None'
+        "Follow Up": followUpVal,
+        "Comments": commentsVal
       };
 
       if (r.custom_fields && typeof r.custom_fields === 'object') {
-        Object.keys(r.custom_fields).forEach(k => {
+        customColumns.forEach(k => {
           baseObj[k] = r.custom_fields[k] || '';
         });
       }
@@ -258,9 +337,19 @@ export default function MasterRecordsPage() {
     setIsLoading(true);
     try {
       const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data);
+      const workbook = XLSX.read(data, { cellDates: true });
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = XLSX.utils.sheet_to_json(worksheet);
+      const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+      const findFieldValue = (row: Record<string, any>, candidates: string[]) => {
+        for (const candidate of candidates) {
+          const matchedKey = Object.keys(row).find((k) => normalizeHeader(k) === candidate);
+          if (matchedKey && row[matchedKey] !== undefined && row[matchedKey] !== null && String(row[matchedKey]).trim() !== "") {
+            return String(row[matchedKey]).trim();
+          }
+        }
+        return "";
+      };
 
       const formattedStudents = jsonData
         .filter((row: any) => {
@@ -275,36 +364,14 @@ export default function MasterRecordsPage() {
           return nameVal !== "" && nameVal.toLowerCase() !== "unknown";
         })
         .map((row: any, index: number) => {
-          let parsedDate = undefined;
-          const dateKey = Object.keys(row).find(k => k.toLowerCase().includes('date'));
-          if (dateKey && row[dateKey]) {
-            const dateVal = row[dateKey];
-            if (typeof dateVal === 'number') {
-              // Excel date to JS Date
-              parsedDate = new Date(Math.round((dateVal - 25569) * 86400 * 1000)).toISOString();
-            } else if (typeof dateVal === 'string') {
-              // Try native JS parsing first
-              const d = new Date(dateVal);
-              if (!isNaN(d.getTime())) {
-                parsedDate = d.toISOString();
-              } else {
-                // Check if DD/MM/YYYY or DD-MM-YYYY
-                const parts = dateVal.split(/[-/]/);
-                if (parts.length === 3) {
-                  const p1 = parseInt(parts[0], 10);
-                  const p2 = parseInt(parts[1], 10);
-                  const p3 = parseInt(parts[2], 10);
-                  if (!isNaN(p1) && !isNaN(p2) && !isNaN(p3)) {
-                    let manualDate: Date;
-                    if (p1 > 31) manualDate = new Date(p1, p2 - 1, p3); // YYYY-MM-DD
-                    else if (p2 > 12 || p1 > 12) manualDate = new Date(p3, p2 - 1, p1); // DD-MM-YYYY
-                    else manualDate = new Date(p3, p1 - 1, p2); // MM-DD-YYYY default
-                    
-                    if (!isNaN(manualDate.getTime())) parsedDate = manualDate.toISOString();
-                  }
-                }
-              }
-            }
+          let parsedDate: string | undefined = undefined;
+          const dateKey = Object.keys(row).find(k => {
+            const norm = normalizeHeader(k);
+            return norm === 'v date' || norm === 'date' || norm.includes('visit date') || (norm.includes('date') && !norm.includes('follow'));
+          });
+          if (dateKey && row[dateKey] !== undefined && row[dateKey] !== "") {
+            const validDate = parseValidDate(row[dateKey]);
+            if (validDate) parsedDate = validDate.toISOString();
           }
 
           const nameKey = Object.keys(row).find(k => {
@@ -313,28 +380,60 @@ export default function MasterRecordsPage() {
           });
           const fallbackKey = Object.keys(row).find(k => !k.startsWith("__EMPTY"));
           const actualNameKey = nameKey || fallbackKey;
-          
-          const standardKeys = ["sr.", "v-date", "date", "name", "student", "contact number", "e-mail", "destination", "purpose", "profile", "budget", "dealing person", "status"];
+
+          const srVal = findFieldValue(row, ['sr.', 'sr', 'sr no', 'serial', 'ticket', 'ticket number']);
+          const phoneVal = findFieldValue(row, ['contact number', 'contact', 'phone', 'phone number', 'mobile', 'whatsapp']);
+          const emailVal = findFieldValue(row, ['e mail', 'email', 'mail']);
+          const destVal = findFieldValue(row, ['destination', 'target destination', 'country', 'countries']);
+          const purposeVal = findFieldValue(row, ['purpose', 'pipeline', 'pipeline type']);
+          const profileVal = findFieldValue(row, ['profile', 'qualifications', 'qualification', 'education']);
+          const budgetVal = findFieldValue(row, ['budget', 'fee', 'fees']);
+          const counselorVal = findFieldValue(row, ['dealing person', 'counselor', 'counsellor', 'assigned to', 'staff']);
+          const sourceVal = findFieldValue(row, ['source', 'subagent', 'referred by']);
+          const followUpVal = findFieldValue(row, ['follow up', 'followup']);
+          const commentsVal = findFieldValue(row, ['comments', 'comment', 'remarks', 'remark', 'notes', 'note']);
+
+          const standardNormKeys = new Set([
+            'sr.', 'sr', 'sr no', 'serial', 'ticket', 'ticket number',
+            'v date', 'date', 'visit date', 'day',
+            'name', 'student', 'student name', 'applicant', 'client',
+            'contact number', 'contact', 'phone', 'phone number', 'mobile', 'whatsapp',
+            'source', 'subagent', 'referred by',
+            'purpose', 'pipeline', 'pipeline type',
+            'destination', 'target destination', 'country', 'countries',
+            'dealing person', 'counselor', 'counsellor', 'assigned to', 'staff',
+            'profile', 'qualifications', 'qualification', 'education',
+            'budget', 'fee', 'fees',
+            'e mail', 'email', 'mail',
+            'status',
+            'follow up', 'followup',
+            'comments', 'comment', 'remarks', 'remark', 'notes', 'note'
+          ]);
+
           const customFields: Record<string, any> = {};
+          if (followUpVal) customFields["Follow Up"] = followUpVal;
+          if (commentsVal) customFields["Comments"] = commentsVal;
+
           Object.keys(row).forEach(k => {
-            const lowerK = k.toLowerCase();
-            const isStandard = standardKeys.some(sk => lowerK.includes(sk));
-            if (!isStandard && !k.startsWith("__EMPTY")) {
-              customFields[k] = row[k];
+            const trimmedK = k.trim();
+            const normK = normalizeHeader(trimmedK);
+            if (!standardNormKeys.has(normK) && !trimmedK.startsWith("__EMPTY") && row[k] !== "") {
+              customFields[trimmedK] = row[k];
             }
           });
 
           return {
-            ticket_number: row["Sr."] ? String(row["Sr."]) : `IMP-${Math.random().toString(36).substring(2, 8).toUpperCase()}-${index}`,
-            name: actualNameKey ? row[actualNameKey] : "Unknown",
-            phone: row["Contact Number"] || "",
-            email: row["E-Mail"] || "",
-            target_destination: row["Destination"] || "",
-            pipeline_type: row["Purpose"] || "Visa",
-            qualifications: row["Profile"] || "",
-            budget: row["Budget"] || "",
-            counselor: row["Dealing person"] || "",
-            created_at: parsedDate,
+            ticket_number: srVal || `IMP-${Math.random().toString(36).substring(2, 8).toUpperCase()}-${index}`,
+            name: actualNameKey ? String(row[actualNameKey]).trim() : "Unknown",
+            phone: phoneVal,
+            email: emailVal,
+            target_destination: destVal,
+            pipeline_type: purposeVal || "Visa",
+            qualifications: profileVal,
+            budget: budgetVal,
+            counselor: counselorVal,
+            subagent_name: sourceVal || null,
+            ...(parsedDate ? { created_at: parsedDate } : {}),
             custom_fields: customFields
           };
         });
@@ -343,7 +442,7 @@ export default function MasterRecordsPage() {
         const { error } = await supabase.from('students').insert(formattedStudents);
         if (error) throw error;
         toast.success(`Successfully imported ${formattedStudents.length} records!`);
-        fetchRecords();
+        fetchRecords(true);
       } else {
         toast.error("No valid data found in file.");
       }
@@ -360,14 +459,14 @@ export default function MasterRecordsPage() {
       r.phone?.includes(searchTerm) ||
       r.ticket_number?.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const rDate = new Date(r.created_at || r.date);
-    const matchesStart = startDate ? rDate >= new Date(startDate) : true;
+    const rDate = parseValidDate(r.created_at || r.date);
+    const matchesStart = startDate ? (rDate ? rDate >= new Date(startDate) : false) : true;
     
     // Add 1 day to endDate to make it inclusive of the entire end date
     const endDatePlusOne = endDate ? new Date(endDate) : null;
     if (endDatePlusOne) endDatePlusOne.setDate(endDatePlusOne.getDate() + 1);
     
-    const matchesEnd = endDatePlusOne ? rDate <= endDatePlusOne : true;
+    const matchesEnd = endDatePlusOne ? (rDate ? rDate <= endDatePlusOne : false) : true;
 
     return matchesSearch && matchesStart && matchesEnd;
   });
@@ -532,6 +631,7 @@ export default function MasterRecordsPage() {
                 <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">E-Mail</th>
                 <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">Status</th>
                 <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">Follow Up</th>
+                <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap min-w-[220px]">Comments</th>
                 {customColumns.map(c => (
                   <th key={c} className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider whitespace-nowrap">{c}</th>
                 ))}
@@ -539,12 +639,14 @@ export default function MasterRecordsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {isLoading ? (
-                <tr><td colSpan={16 + customColumns.length} className="text-center py-8 text-slate-500">Loading records...</td></tr>
+                <tr><td colSpan={17 + customColumns.length} className="text-center py-8 text-slate-500">Loading records...</td></tr>
               ) : filteredRecords.length === 0 ? (
-                <tr><td colSpan={16 + customColumns.length} className="text-center py-8 text-slate-500">No records found.</td></tr>
+                <tr><td colSpan={17 + customColumns.length} className="text-center py-8 text-slate-500">No records found.</td></tr>
               ) : (
                 filteredRecords.map((r, idx) => {
-                  const vDate = new Date(r.created_at || r.date);
+                  const vDate = parseValidDate(r.created_at || r.date);
+                  const followUpText = followUps[r.name] || getCustomFieldValue(r, isFollowUpKey);
+                  const commentsText = r.comments || r.notes || getCustomFieldValue(r, isCommentsKey);
                   const isOdd = idx % 2 === 1;
                   return (
                     <tr key={r.id} className={`hover:bg-emerald-50/50 transition-colors ${isOdd ? 'bg-slate-50/30' : ''} ${selectedRows.includes(r.id) ? 'bg-emerald-50' : ''}`}>
@@ -567,8 +669,8 @@ export default function MasterRecordsPage() {
                         )}
                       </td>
                       <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 font-medium border-r border-slate-100">{r.ticket_number || idx + 1}</td>
-                      <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">{vDate.toLocaleDateString()}</td>
-                      <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">{vDate.toLocaleDateString('en-US', { weekday: 'short' })}</td>
+                      <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">{vDate ? vDate.toLocaleDateString() : '-'}</td>
+                      <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">{vDate ? vDate.toLocaleDateString('en-US', { weekday: 'short' }) : '-'}</td>
                       <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-slate-900 border-r border-slate-100">{r.name}</td>
                       <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">{r.phone}</td>
                       <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">{r.subagent_name || r.referred_by_subagent || '-'}</td>
@@ -584,11 +686,14 @@ export default function MasterRecordsPage() {
                         </span>
                       </td>
                       <td className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">
-                        {followUps[r.name] ? (
+                        {followUpText ? (
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                            {followUps[r.name]}
+                            {followUpText}
                           </span>
                         ) : '-'}
+                      </td>
+                      <td className="px-4 py-2 text-sm text-slate-600 border-r border-slate-100 max-w-[280px] truncate" title={commentsText || ''}>
+                        {commentsText || '-'}
                       </td>
                       {customColumns.map(c => (
                         <td key={c} className="px-4 py-2 whitespace-nowrap text-sm text-slate-600 border-r border-slate-100">
