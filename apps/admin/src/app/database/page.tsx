@@ -40,6 +40,9 @@ export default function StudentDatabasePage() {
   const [countryFilter, setCountryFilter] = useState("All");
   const [languageFilter, setLanguageFilter] = useState("All");
   const [isLoading, setIsLoading] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const { role } = useRole();
   
   // Add Student Modal State
@@ -94,15 +97,72 @@ export default function StudentDatabasePage() {
     setIsLoading(false);
   };
 
+  const deleteStudentsByIds = async (ids: string[]) => {
+    const response = await fetch('/api/students/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result?.error || 'Failed to delete student record(s)');
+    }
+    return result as { success: boolean; deletedCount: number; deletedIds: string[] };
+  };
+
   const handleDelete = async (id: string) => {
     if (role !== "owner") {
       toast.error("Access Denied: Only Admin or Owner can delete records.");
       return;
     }
     if (!window.confirm("Are you sure you want to permanently delete this record? This cannot be undone.")) return;
-    const { error } = await supabase.from('students').delete().eq('id', id);
-    if (error) toast.error(`Error deleting: ${error.message}`);
-    else { toast.success("Record deleted"); fetchStudents(); }
+
+    setDeletingId(id);
+    try {
+      await deleteStudentsByIds([id]);
+      setSelectedIds((prev) => prev.filter((selectedId) => selectedId !== id));
+      toast.success("Record deleted");
+      await fetchStudents();
+    } catch (err: any) {
+      toast.error(`Error deleting: ${err.message}`);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (role !== "owner") {
+      toast.error("Access Denied: Only Admin or Owner can delete records.");
+      return;
+    }
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to permanently delete ${selectedIds.length} selected student record(s)? This cannot be undone.`)) return;
+
+    setIsBulkDeleting(true);
+    try {
+      const result = await deleteStudentsByIds(selectedIds);
+      toast.success(`Deleted ${result.deletedCount} student record(s)`);
+      setSelectedIds([]);
+      await fetchStudents();
+    } catch (err: any) {
+      toast.error(`Bulk delete failed: ${err.message}`);
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
+  const handleToggleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedIds(filteredStudents.map((s) => s.id));
+    } else {
+      setSelectedIds([]);
+    }
+  };
+
+  const handleToggleSelectOne = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
   useEffect(() => {
@@ -241,10 +301,20 @@ export default function StudentDatabasePage() {
           <p className="text-slate-400">Comprehensive CRM view of all student records.</p>
         </div>
         
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="text-slate-400 font-medium bg-slate-900 border border-slate-800 px-4 py-2.5 rounded-lg shadow-sm">
             Total Records: <span className="text-white font-bold ml-1">{filteredStudents.length}</span>
           </div>
+          {role === "owner" && selectedIds.length > 0 && (
+            <button
+              onClick={handleBulkDelete}
+              disabled={isBulkDeleting}
+              className="flex items-center gap-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-lg shadow-md transition-all font-bold"
+            >
+              <Trash2 size={18} />
+              {isBulkDeleting ? "Deleting..." : `Delete Selected (${selectedIds.length})`}
+            </button>
+          )}
           <button 
             onClick={() => setIsQrModalOpen(true)}
             className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-white px-4 py-2.5 rounded-lg shadow-md transition-all font-bold border border-slate-700"
@@ -310,6 +380,18 @@ export default function StudentDatabasePage() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-950 border-b border-slate-800 text-slate-400 text-sm">
+                <th className="p-4 w-12">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all filtered students"
+                    checked={
+                      filteredStudents.length > 0 &&
+                      filteredStudents.every((s) => selectedIds.includes(s.id))
+                    }
+                    onChange={(e) => handleToggleSelectAll(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-primary focus:ring-primary cursor-pointer"
+                  />
+                </th>
                 <th className="p-4 font-semibold whitespace-nowrap">Student Details</th>
                 <th className="p-4 font-semibold whitespace-nowrap">Contact Info</th>
                 <th className="p-4 font-semibold whitespace-nowrap">Target Destination</th>
@@ -320,16 +402,25 @@ export default function StudentDatabasePage() {
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan={5} className="p-12 text-center text-slate-500">Loading students...</td></tr>
+                <tr><td colSpan={7} className="p-12 text-center text-slate-500">Loading students...</td></tr>
               ) : filteredStudents.length > 0 ? (
                 filteredStudents.map((student, index) => (
                   <motion.tr 
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: index * 0.05 }}
+                    transition={{ delay: Math.min(index * 0.02, 0.3) }}
                     key={student.id} 
                     className="border-b border-slate-800/50 hover:bg-slate-800/50 transition-colors"
                   >
+                    <td className="p-4">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${student.name}`}
+                        checked={selectedIds.includes(student.id)}
+                        onChange={() => handleToggleSelectOne(student.id)}
+                        className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-primary focus:ring-primary cursor-pointer"
+                      />
+                    </td>
                     <td className="p-4">
                       <div className="font-bold text-white text-base">{student.name}</div>
                       <div className="text-xs text-slate-500 mt-1">S/O {student.father_name}</div>
@@ -397,9 +488,10 @@ export default function StudentDatabasePage() {
                         </button>
                         <button
                           onClick={() => handleDelete(student.id)}
-                          className="flex items-center justify-center gap-1 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white px-3 py-1.5 rounded-lg border border-red-500/30 hover:border-red-500 transition-colors text-xs font-bold"
+                          disabled={deletingId === student.id || isBulkDeleting}
+                          className="flex items-center justify-center gap-1 bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white disabled:opacity-50 px-3 py-1.5 rounded-lg border border-red-500/30 hover:border-red-500 transition-colors text-xs font-bold"
                         >
-                          <Trash2 size={12} /> Delete
+                          <Trash2 size={12} /> {deletingId === student.id ? "Deleting..." : "Delete"}
                         </button>
                       </div>
                     </td>
@@ -407,7 +499,7 @@ export default function StudentDatabasePage() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="p-12 text-center text-slate-500">
+                  <td colSpan={7} className="p-12 text-center text-slate-500">
                     <Filter size={32} className="mx-auto mb-3 opacity-50" />
                     <p className="font-medium text-lg text-slate-400">No students found</p>
                     <p className="text-sm">Try adjusting your search or filters.</p>
