@@ -60,8 +60,10 @@ export default function LeadsPage() {
     fetchProfiles();
 
     const interval = setInterval(() => {
-      fetchLeads();
-      fetchProfiles();
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchLeads();
+        fetchProfiles();
+      }
     }, 15000);
 
     

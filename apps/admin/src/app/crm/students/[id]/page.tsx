@@ -145,7 +145,7 @@ export default async function Student360Page({ params }: { params: { id: string 
             <Card>
               <CardHeader><CardTitle>Action Items</CardTitle></CardHeader>
               <CardContent className="space-y-4">
-                <Link href={`/crm/tasks?filter=my_tasks`} className="flex items-center justify-between p-3 bg-slate-50 rounded border hover:bg-slate-100 transition-colors">
+                <Link href="/tasks" className="flex items-center justify-between p-3 bg-slate-50 rounded border hover:bg-slate-100 transition-colors">
                   <div className="flex items-center gap-3">
                     <Clock className="w-5 h-5 text-blue-500" />
                     <div>
