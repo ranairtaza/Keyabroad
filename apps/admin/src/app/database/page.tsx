@@ -61,6 +61,8 @@ export default function StudentDatabasePage() {
 
   // QR Modal State
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isGeneratingTicket, setIsGeneratingTicket] = useState(false);
+  const walkInUrl = `${process.env.NEXT_PUBLIC_WEB_URL || "https://www.keyabroad.com"}/walk-in`;
 
   // Follow-up Modal State
   const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
@@ -215,16 +217,74 @@ export default function StudentDatabasePage() {
   const uniqueCountries = ["All", ...ALL_DESTINATIONS];
   const uniqueLanguages = ["All", ...ALL_LANGUAGES];
 
+  const generateNextTicketNumber = async (): Promise<string> => {
+    const { data } = await supabase
+      .from('students')
+      .select('ticket_number');
+
+    const existingSet = new Set<string>();
+    let maxNum = 1000;
+
+    (data || []).forEach((row: { ticket_number?: string | null }) => {
+      const ticket = row.ticket_number?.trim().toUpperCase();
+      if (!ticket) return;
+      existingSet.add(ticket);
+      const match = ticket.match(/^STU-(\d+)$/);
+      if (match) {
+        const parsed = parseInt(match[1], 10);
+        if (!isNaN(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      }
+    });
+
+    let nextNum = maxNum + 1;
+    while (existingSet.has(`STU-${nextNum}`)) {
+      nextNum += 1;
+    }
+    return `STU-${nextNum}`;
+  };
+
+  const openAddStudentModal = async () => {
+    setIsModalOpen(true);
+    setIsGeneratingTicket(true);
+    try {
+      const nextTicket = await generateNextTicketNumber();
+      setFormData((prev) => ({
+        ...prev,
+        ticket_number: nextTicket,
+      }));
+    } finally {
+      setIsGeneratingTicket(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     
     try {
+      let ticketToUse = formData.ticket_number.trim();
+      if (!ticketToUse || ticketToUse.toUpperCase() === 'STU-NEW') {
+        ticketToUse = await generateNextTicketNumber();
+      } else {
+        const { data: existingTicket } = await supabase
+          .from('students')
+          .select('id')
+          .eq('ticket_number', ticketToUse)
+          .limit(1);
+
+        if (existingTicket && existingTicket.length > 0) {
+          ticketToUse = await generateNextTicketNumber();
+          toast(`Ticket ${formData.ticket_number} already exists — assigned ${ticketToUse} instead.`);
+        }
+      }
+
       // Insert Student
       const { error: insertError, data: newStudent } = await supabase
         .from('students')
         .insert([{
-          ticket_number: formData.ticket_number,
+          ticket_number: ticketToUse,
           name: formData.name,
           father_name: formData.father_name,
           phone: formData.phone,
@@ -350,7 +410,7 @@ export default function StudentDatabasePage() {
             <QrCode size={18} className="text-primary" /> Walk-In QR
           </button>
           <button 
-            onClick={() => setIsModalOpen(true)}
+            onClick={openAddStudentModal}
             className="flex items-center gap-2 bg-primary hover:bg-blue-600 text-white px-4 py-2.5 rounded-lg shadow-md hover:shadow-lg transition-all font-bold"
           >
             <Plus size={18} /> Add Student
@@ -643,8 +703,11 @@ export default function StudentDatabasePage() {
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <label className="text-sm font-medium text-slate-300">Ticket Number</label>
-                    <input type="text" required value={formData.ticket_number} onChange={e => setFormData({...formData, ticket_number: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-primary transition-colors" />
+                    <label className="text-sm font-medium text-slate-300 flex items-center justify-between">
+                      <span>Ticket Number (Auto-Unique)</span>
+                      {isGeneratingTicket && <span className="text-xs text-primary">Checking DB...</span>}
+                    </label>
+                    <input type="text" required value={formData.ticket_number} onChange={e => setFormData({...formData, ticket_number: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:border-primary transition-colors font-mono" />
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium text-slate-300">Full Name</label>
@@ -690,23 +753,21 @@ export default function StudentDatabasePage() {
                       </>
                     )}
                     
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium text-slate-300">Language Test</label>
+                      <select value={formData.language_test} onChange={e => setFormData({...formData, language_test: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-white focus:border-primary transition-colors">
+                        {ALL_LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium text-slate-300">Target Bands / Score</label>
+                      <input type="text" placeholder="e.g. 7.5 Band or 105 Score" value={formData.target_score} onChange={e => setFormData({...formData, target_score: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-white focus:border-primary transition-colors" />
+                    </div>
                     {(formData.pipeline_type === "Language" || formData.pipeline_type === "Both") && (
-                      <>
-                        <div className="space-y-2">
-                          <label className="text-sm font-medium text-slate-300">Language Test</label>
-                          <select value={formData.language_test} onChange={e => setFormData({...formData, language_test: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-white focus:border-primary transition-colors">
-                            {ALL_LANGUAGES.map(l => <option key={l} value={l}>{l}</option>)}
-                          </select>
-                        </div>
-                        <div className="space-y-2">
-                          <label className="text-sm font-medium text-slate-300">Test Date & Time (Optional)</label>
-                          <input type="datetime-local" value={formData.test_date_time} onChange={e => setFormData({...formData, test_date_time: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-white focus:border-primary transition-colors [color-scheme:dark]" />
-                        </div>
-                        <div className="space-y-2 md:col-span-2">
-                          <label className="text-sm font-medium text-slate-300">Target Score / Band</label>
-                          <input type="text" placeholder="e.g. 7.5 Band or 105 Score" value={formData.target_score} onChange={e => setFormData({...formData, target_score: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-white focus:border-primary transition-colors" />
-                        </div>
-                      </>
+                      <div className="space-y-2 md:col-span-2">
+                        <label className="text-sm font-medium text-slate-300">Test Date & Time (Optional)</label>
+                        <input type="datetime-local" value={formData.test_date_time} onChange={e => setFormData({...formData, test_date_time: e.target.value})} className="w-full bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-white focus:border-primary transition-colors [color-scheme:dark]" />
+                      </div>
                     )}
                   </div>
                   
@@ -746,6 +807,78 @@ export default function StudentDatabasePage() {
         student={selectedStudentForProfile}
         onUpdate={() => fetchStudents(true)}
       />
+
+      {/* Walk-In QR Code Modal */}
+      <AnimatePresence>
+        {isQrModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setIsQrModalOpen(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-5 relative text-center"
+            >
+              <button
+                onClick={() => setIsQrModalOpen(false)}
+                className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors bg-slate-800/50 hover:bg-slate-800 p-2 rounded-full"
+              >
+                <X size={20} />
+              </button>
+
+              <div>
+                <h3 className="text-xl font-bold text-white flex items-center justify-center gap-2">
+                  <QrCode size={22} className="text-primary" /> Walk-In Registration QR
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Students can scan this QR code to fill out the Walk-In registration form.
+                </p>
+              </div>
+
+              <div className="bg-white p-4 rounded-xl inline-block mx-auto shadow-inner">
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(walkInUrl)}`}
+                  alt="Walk-In Registration QR Code"
+                  width={240}
+                  height={240}
+                  className="w-60 h-60"
+                />
+              </div>
+
+              <div className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-300 font-mono break-all">
+                {walkInUrl}
+              </div>
+
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(walkInUrl);
+                    toast.success("Walk-In link copied!");
+                  }}
+                  className="flex-1 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold transition-colors"
+                >
+                  Copy Link
+                </button>
+                <a
+                  href={walkInUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 px-4 py-2.5 rounded-lg bg-primary hover:bg-blue-600 text-white text-sm font-bold transition-colors text-center"
+                >
+                  Open Form
+                </a>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Non-blocking Delete Confirmation Modal */}
       <AnimatePresence>
