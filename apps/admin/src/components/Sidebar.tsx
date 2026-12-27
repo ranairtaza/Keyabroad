@@ -67,6 +67,8 @@ export default function Sidebar() {
   const canViewHROps = role === "owner" || isManager;
   const isAdminOrOwner = role === "owner" || 
     Boolean(currentUser?.designation?.toLowerCase().includes("admin")) ||
+    Boolean(currentUser?.designation?.toLowerCase().includes("operations head")) ||
+    Boolean(currentUser?.designation?.toLowerCase().includes("operation head")) ||
     Boolean(currentUser?.designation?.toLowerCase().includes("ceo")) ||
     Boolean(currentUser?.designation?.toLowerCase().includes("founder")) ||
     Boolean(currentUser?.designation?.toLowerCase().includes("project head"));
@@ -104,6 +106,20 @@ export default function Sidebar() {
           icon: GraduationCap,
           badgeBg: "bg-blue-50 dark:bg-blue-950/50",
           badgeText: "text-blue-600 dark:text-blue-400"
+        },
+        { 
+          name: "Universities", 
+          href: "/universities", 
+          icon: Globe,
+          badgeBg: "bg-sky-50 dark:bg-sky-950/50",
+          badgeText: "text-sky-600 dark:text-sky-400"
+        },
+        { 
+          name: "Course Matcher", 
+          href: "/course-matcher", 
+          icon: BarChart3,
+          badgeBg: "bg-purple-50 dark:bg-purple-950/50",
+          badgeText: "text-purple-600 dark:text-purple-400"
         },
         { 
           name: "Leads", 
@@ -248,6 +264,13 @@ export default function Sidebar() {
           badgeBg: "bg-zinc-100 dark:bg-zinc-800",
           badgeText: "text-zinc-700 dark:text-zinc-300"
         },
+        ...(isAdminOrOwner ? [{ 
+          name: "Audit Logs", 
+          href: "/crm/audit", 
+          icon: FileText,
+          badgeBg: "bg-amber-50 dark:bg-amber-950/50",
+          badgeText: "text-amber-600 dark:text-amber-400"
+        }] : []),
         { 
           name: "Settings", 
           href: "/settings", 

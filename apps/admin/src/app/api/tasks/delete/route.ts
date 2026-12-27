@@ -34,7 +34,7 @@ export async function POST(request: Request) {
       .eq('id', user.id)
       .single();
 
-    const allowedRoles = ['super_admin', 'admin', 'branch_manager']; // Deletion restricted to higher roles
+    const allowedRoles = ['super_admin', 'owner', 'admin', 'operations_head', 'operations head', 'branch_manager']; // Deletion restricted to higher roles
     if (!profile?.staff_role || !allowedRoles.includes(profile.staff_role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }

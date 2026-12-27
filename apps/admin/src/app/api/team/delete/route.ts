@@ -22,7 +22,7 @@ function getAdminClient() {
  */
 export async function POST(request: Request) {
   try {
-    const actor = await requireAnyRole(['owner', 'admin']);
+    const actor = await requireAnyRole(['owner', 'admin', 'operations head']);
     const supabaseAdmin = getAdminClient();
 
     const body = await request.json();

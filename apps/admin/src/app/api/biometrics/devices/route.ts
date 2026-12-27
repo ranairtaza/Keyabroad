@@ -47,7 +47,7 @@ export async function GET() {
  */
 export async function POST(request: Request) {
   try {
-    const actor = await requireAnyRole(['owner', 'admin']);
+    const actor = await requireAnyRole(['owner', 'admin', 'operations head']);
     const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false }
     });

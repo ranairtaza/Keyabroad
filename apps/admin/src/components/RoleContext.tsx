@@ -70,15 +70,22 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
           const staffRole = profile?.staff_role?.trim().toLowerCase();
           const tmRole = tm?.role?.trim().toLowerCase();
           const designation = tm?.role || profile?.designation;
-          
-          const isOwner = 
-            tmRole === 'owner' || 
-            tmRole === 'super_admin' || 
-            tmRole === 'super admin' || 
-            tmRole === 'admin' ||
-            profileRole === 'owner' ||
-            profileRole === 'admin' ||
-            profileRole === 'super_admin';
+
+          const privilegedRoles = new Set([
+            'owner',
+            'super_admin',
+            'super admin',
+            'admin',
+            'operations head',
+            'operation head',
+            'operations_head',
+            'operation_head',
+          ]);
+
+          const isOwner =
+            (tmRole ? privilegedRoles.has(tmRole) : false) ||
+            (profileRole ? privilegedRoles.has(profileRole) : false) ||
+            (staffRole ? privilegedRoles.has(staffRole) : false);
 
             setCurrentUser({
               id: session.user.id,

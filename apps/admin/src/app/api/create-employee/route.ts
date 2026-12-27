@@ -24,15 +24,15 @@ function getAdminClient() {
  */
 export async function POST(request: Request) {
   try {
-    const actor = await requireAnyRole(['owner', 'admin', 'hr']);
+    const actor = await requireAnyRole(['owner', 'admin', 'operations head', 'hr']);
     const supabaseAdmin = getAdminClient();
 
     const body = await request.json();
     const { name, email, role, location, salary, joined } = body;
 
     const targetCanonicalRole = normalizeRole(role);
-    if (['owner', 'admin'].includes(targetCanonicalRole) && actor.role !== 'owner') {
-      return NextResponse.json({ error: 'Forbidden: Only an owner can create an administrator account.' }, { status: 403 });
+    if (['owner', 'admin'].includes(targetCanonicalRole) && !['owner', 'admin', 'operations head'].includes(actor.role)) {
+      return NextResponse.json({ error: 'Forbidden: Only an owner, admin, or operations head can create an administrator account.' }, { status: 403 });
     }
 
     if (!name || !email || !role) {

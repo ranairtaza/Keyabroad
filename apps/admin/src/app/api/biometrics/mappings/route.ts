@@ -20,7 +20,7 @@ function getAdminClient() {
  */
 export async function GET() {
   try {
-    const actor = await requireAnyRole(['owner', 'admin']);
+    const actor = await requireAnyRole(['owner', 'admin', 'operations head']);
     const supabaseAdmin = getAdminClient();
 
     const { data, error } = await supabaseAdmin
@@ -53,7 +53,7 @@ export async function GET() {
  */
 export async function POST(request: Request) {
   try {
-    const actor = await requireAnyRole(['owner', 'admin']);
+    const actor = await requireAnyRole(['owner', 'admin', 'operations head']);
     const supabaseAdmin = getAdminClient();
 
     const body = await request.json();
@@ -184,7 +184,7 @@ export async function POST(request: Request) {
  */
 export async function DELETE(request: Request) {
   try {
-    const actor = await requireAnyRole(['owner', 'admin']);
+    const actor = await requireAnyRole(['owner', 'admin', 'operations head']);
     const supabaseAdmin = getAdminClient();
 
     const { searchParams } = new URL(request.url);

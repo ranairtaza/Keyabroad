@@ -5,8 +5,8 @@ import Hover3DWrapper from "@/components/Hover3DWrapper";
 import AnimatedCounter from "@/components/AnimatedCounter";
 import MagneticButton from "@/components/MagneticButton";
 import AnalyticsChart from "@/components/AnalyticsChart";
-import { Users, FileText, CheckCircle, Clock, Phone, Download } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Users, FileText, CheckCircle, Clock, Phone, Download, Database } from "lucide-react";
+import { useEffect, useState, useRef } from "react";
 import { supabase } from "@/lib/auth/legacy";
 import { useRouter } from "next/navigation";
 
@@ -27,82 +27,91 @@ const formatTimeAgo = (dateString: string) => {
 
 export default function Dashboard() {
   const router = useRouter();
+  const [totalStudents, setTotalStudents] = useState(0);
   const [totalLeads, setTotalLeads] = useState(0);
   const [activeApps, setActiveApps] = useState(0);
   const [visasApproved, setVisasApproved] = useState(0);
   const [liveActivity, setLiveActivity] = useState<any[]>([]);
   const [followUps, setFollowUps] = useState<any[]>([]);
+  const isFetchingRef = useRef(false);
 
   useEffect(() => {
     async function fetchData() {
-      // 1. Fetch Total Leads (from crm_leads table)
-      const { count: leadsCount } = await supabase.from('crm_leads').select('*', { count: 'exact', head: true });
-      setTotalLeads(leadsCount || 0);
+      if (isFetchingRef.current) return;
+      isFetchingRef.current = true;
+      try {
+        const [
+          { count: studentsCount },
+          { count: enquiriesCount },
+          { count: crmLeadsCount },
+          { data: appsData },
+          { data: recentLeads },
+          { data: recentEnquiries },
+          { data: recentAppointments },
+          { data: recentActivities },
+          { data: todayFollowUps },
+        ] = await Promise.all([
+          supabase.from('students').select('*', { count: 'exact', head: true }),
+          supabase.from('enquiries').select('*', { count: 'exact', head: true }),
+          supabase.from('crm_leads').select('*', { count: 'exact', head: true }),
+          supabase.from('student_applications').select('status'),
+          supabase.from('crm_leads').select('*').order('created_at', { ascending: false }).limit(5),
+          supabase.from('enquiries').select('*').order('created_at', { ascending: false }).limit(5),
+          supabase.from('appointments').select('*').order('created_at', { ascending: false }).limit(5),
+          supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(10),
+          supabase
+            .from('crm_tasks')
+            .select('*, crm_leads(full_name, phone)')
+            .eq('task_type', 'follow_up')
+            .neq('status', 'completed')
+            .order('due_date', { ascending: true })
+            .limit(10),
+        ]);
 
-      // 2. Fetch Active Applications and Visas Approved (from student_applications table)
-      const { data: appsData } = await supabase.from('student_applications').select('status');
-      
-      let activeCount = 0;
-      let visaCount = 0;
-      
-      if (appsData) {
-        appsData.forEach(app => {
-          if (app.status === 'visa_approved') {
-            visaCount++;
-          } else if (app.status !== 'rejected' && app.status !== 'withdrawn' && app.status !== 'completed' && app.status !== 'visa_approved') {
-            activeCount++;
-          }
-        });
-      }
-      
-      setActiveApps(activeCount);
-      setVisasApproved(visaCount);
+        setTotalStudents(studentsCount || 0);
+        setTotalLeads((enquiriesCount || 0) + (crmLeadsCount || 0));
 
-      // 3. Fetch Live Activity (Recent Leads and Audit Logs)
-      const { data: recentLeads } = await supabase
-        .from('crm_leads')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(5);
+        let activeCount = 0;
+        let visaCount = 0;
 
-      const { data: recentAppointments } = await supabase
-        .from('appointments')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(5);
-        
-      const { data: recentActivities } = await supabase
-        .from('activity_logs')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(10);
+        if (appsData) {
+          appsData.forEach(app => {
+            if (app.status === 'visa_approved') {
+              visaCount++;
+            } else if (app.status !== 'rejected' && app.status !== 'withdrawn' && app.status !== 'completed' && app.status !== 'visa_approved') {
+              activeCount++;
+            }
+          });
+        }
 
-      const leadsWithType = (recentLeads || []).map(l => ({ ...l, type: 'lead' }));
-      const appsWithType = (recentAppointments || []).map(a => ({ ...a, type: 'appointment' }));
-      const actsWithType = (recentActivities || []).map(a => ({ ...a, type: 'activity' }));
+        setActiveApps(activeCount);
+        setVisasApproved(visaCount);
 
-      const combined = [...leadsWithType, ...appsWithType, ...actsWithType]
-        .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
-        .slice(0, 10);
+        const leadsWithType = (recentLeads || []).map(l => ({ ...l, type: 'lead' }));
+        const enquiriesWithType = (recentEnquiries || []).map(e => ({ ...e, type: 'lead' }));
+        const appsWithType = (recentAppointments || []).map(a => ({ ...a, type: 'appointment' }));
+        const actsWithType = (recentActivities || []).map(a => ({ ...a, type: 'activity' }));
 
-      setLiveActivity(combined);
+        const combined = [...leadsWithType, ...enquiriesWithType, ...appsWithType, ...actsWithType]
+          .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+          .slice(0, 10);
 
-      // 4. Fetch Pending Follow-ups
-      const { data: todayFollowUps } = await supabase
-        .from('crm_tasks')
-        .select('*, crm_leads(full_name, phone)')
-        .eq('task_type', 'follow_up')
-        .neq('status', 'completed')
-        .order('due_date', { ascending: true })
-        .limit(10);
-      
-      if (todayFollowUps) {
-        setFollowUps(todayFollowUps);
+        setLiveActivity(combined);
+
+        if (todayFollowUps) {
+          setFollowUps(todayFollowUps);
+        }
+      } finally {
+        isFetchingRef.current = false;
       }
     }
     fetchData();
 
-    const interval = setInterval(fetchData, 15000);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        fetchData();
+      }
+    }, 15000);
     return () => clearInterval(interval);
   }, []);
 
@@ -151,7 +160,7 @@ export default function Dashboard() {
             </MagneticButton>
             <MagneticButton>
               <button 
-                onClick={() => router.push('/tasks')}
+                onClick={() => router.push('/leads')}
                 className="flex-1 md:flex-none justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-500 transition-colors shadow-[0_0_15px_rgba(37,99,235,0.4)] text-sm font-medium flex items-center gap-2"
               >
                 <Users size={16} /> New Lead
@@ -160,8 +169,18 @@ export default function Dashboard() {
           </div>
         </motion.div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <motion.div variants={item}>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <motion.div variants={item} onClick={() => router.push('/database')} className="cursor-pointer">
+            <Hover3DWrapper intensity="subtle">
+              <div className="bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl p-6 rounded-2xl shadow-lg border border-slate-200 dark:border-white/10 h-full relative overflow-hidden group">
+                <div className="absolute -right-4 -top-4 w-24 h-24 bg-indigo-500/10 rounded-full blur-2xl group-hover:bg-indigo-500/20 transition-all"></div>
+                <h3 className="text-slate-600 dark:text-slate-400 font-medium text-sm mb-2 flex items-center gap-2"><Database size={16} className="text-indigo-500 dark:text-indigo-400"/> Total Students</h3>
+                <p className="text-4xl font-bold text-slate-900 dark:text-white"><AnimatedCounter from={0} to={totalStudents} /></p>
+              </div>
+            </Hover3DWrapper>
+          </motion.div>
+
+          <motion.div variants={item} onClick={() => router.push('/leads')} className="cursor-pointer">
             <Hover3DWrapper intensity="subtle">
               <div className="bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl p-6 rounded-2xl shadow-lg border border-slate-200 dark:border-white/10 h-full relative overflow-hidden group">
                 <div className="absolute -right-4 -top-4 w-24 h-24 bg-blue-500/10 rounded-full blur-2xl group-hover:bg-blue-500/20 transition-all"></div>
@@ -171,7 +190,7 @@ export default function Dashboard() {
             </Hover3DWrapper>
           </motion.div>
 
-          <motion.div variants={item}>
+          <motion.div variants={item} onClick={() => router.push('/pipeline')} className="cursor-pointer">
             <Hover3DWrapper intensity="subtle">
               <div className="bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl p-6 rounded-2xl shadow-lg border border-slate-200 dark:border-white/10 h-full relative overflow-hidden group">
                 <div className="absolute -right-4 -top-4 w-24 h-24 bg-primary/10 rounded-full blur-2xl group-hover:bg-primary/20 transition-all"></div>
@@ -181,7 +200,7 @@ export default function Dashboard() {
             </Hover3DWrapper>
           </motion.div>
 
-          <motion.div variants={item}>
+          <motion.div variants={item} onClick={() => router.push('/visas')} className="cursor-pointer">
             <Hover3DWrapper intensity="subtle">
               <div className="bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl p-6 rounded-2xl shadow-lg border border-slate-200 dark:border-white/10 h-full relative overflow-hidden group">
                 <div className="absolute -right-4 -top-4 w-24 h-24 bg-green-500/10 rounded-full blur-2xl group-hover:bg-green-500/20 transition-all"></div>
@@ -225,7 +244,7 @@ export default function Dashboard() {
                   
                   {liveActivity.length > 0 ? (
                     liveActivity.map((act, index) => (
-                      <motion.div key={act.id || index} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.5 * index }} className="flex gap-4 items-start pb-4 border-b border-slate-100 dark:border-white/5 last:border-0">
+                      <motion.div key={act.id || index} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(index * 0.04, 0.25) }} className="flex gap-4 items-start pb-4 border-b border-slate-100 dark:border-white/5 last:border-0">
                         <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-200 dark:border-blue-500/30">
                           <Users size={14} />
                         </div>
@@ -264,7 +283,7 @@ export default function Dashboard() {
                   
                   {followUps.length > 0 ? (
                     followUps.map((fu, index) => (
-                      <motion.div key={fu.id || index} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 * index }} className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
+                      <motion.div key={fu.id || index} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(index * 0.04, 0.25) }} className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
                         <div className="flex justify-between items-start mb-2">
                           <h4 className="font-bold text-sm text-slate-900 dark:text-white">{fu.crm_leads?.full_name || fu.title || 'Follow Up'}</h4>
                           <span className="text-[10px] uppercase font-bold text-slate-500 bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-full">{fu.assigned_to_id || 'System'}</span>

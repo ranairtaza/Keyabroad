@@ -16,6 +16,8 @@ export class AuthorizationError extends Error {
 
 export type SecurityRole = 'owner' | 'admin' | 'hr' | 'operations head' | 'employee';
 
+export const FULL_ADMIN_ROLES: SecurityRole[] = ['owner', 'admin', 'operations head'];
+
 export interface AuthenticatedEmployee {
   authUserId: string;
   email: string;
@@ -35,10 +37,16 @@ export function normalizeRole(roleString: string | null | undefined): SecurityRo
   if (role === 'owner' || role === 'super_admin' || role === 'super admin') return 'owner';
   if (role === 'admin') return 'admin';
   if (role === 'hr' || role === 'hr manager') return 'hr';
-  if (role === 'operations head') return 'operations head';
+  if (
+    role === 'operations head' ||
+    role === 'operation head' ||
+    role === 'operations_head' ||
+    role === 'operation_head' ||
+    role === 'ops head'
+  ) {
+    return 'operations head';
+  }
   
-  // Note: We DO NOT map 'ceo' or 'founder' to owner/admin automatically here anymore
-  // unless they are explicitly assigned a canonical security role.
   return 'employee';
 }
 
@@ -82,7 +90,7 @@ export async function resolveCurrentEmployee(): Promise<AuthenticatedEmployee | 
 
   const { data: profile } = await supabaseAdmin
     .from('profiles')
-    .select('id, role, full_name, email')
+    .select('id, role, staff_role, full_name, email')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -90,7 +98,7 @@ export async function resolveCurrentEmployee(): Promise<AuthenticatedEmployee | 
     return null;
   }
 
-  const effectiveRole = teamMember?.role || profile?.role || 'employee';
+  const effectiveRole = teamMember?.role || profile?.staff_role || profile?.role || 'employee';
 
   return {
     authUserId: user.id,
