@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/auth/legacy";
 import { motion } from "framer-motion";
 import { Table, Search, Download, FileSpreadsheet, Edit3, Trash2, Upload, TrendingUp, TrendingDown, Globe, BookOpen, Calendar } from "lucide-react";
@@ -10,6 +11,7 @@ import * as XLSX from "xlsx";
 import StudentProfileModal from "@/components/StudentProfileModal";
 
 export default function MasterRecordsPage() {
+  const router = useRouter();
   const [records, setRecords] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -534,7 +536,7 @@ export default function MasterRecordsPage() {
           </div>
           
           <button 
-            onClick={() => window.location.href = '/database'}
+            onClick={() => router.push('/database')}
             className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl transition-colors font-medium shadow-sm"
           >
             <FileSpreadsheet className="w-5 h-5" /> Add Record

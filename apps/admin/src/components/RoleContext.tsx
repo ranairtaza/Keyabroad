@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from "react";
+import { MotionConfig } from "framer-motion";
 import { Toaster, toast } from "react-hot-toast";
 import { createClient } from "@/lib/auth/client";
 
@@ -414,9 +415,11 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
   // We rely on middleware to protect routes now, so we just render children
   // The middleware will redirect to /login if there's no session.
   return (
-    <RoleContext.Provider value={contextValue}>
-      {children}
-    </RoleContext.Provider>
+    <MotionConfig reducedMotion="user">
+      <RoleContext.Provider value={contextValue}>
+        {children}
+      </RoleContext.Provider>
+    </MotionConfig>
   );
 }
 
