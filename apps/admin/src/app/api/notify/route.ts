@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient as createServerClient } from "@/lib/auth/server";
+import { requireAuthenticatedUser, handleApiError } from '@/lib/auth/authorization';
 import { z } from 'zod';
 
 const NotifySchema = z.object({
@@ -30,27 +30,11 @@ function checkRateLimit(userId: string): boolean {
 
 export async function POST(req: Request) {
   try {
-    // 1. Authentication
-    const supabase = await createServerClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // 1. Authentication & Staff Authorization
+    const actor = await requireAuthenticatedUser();
 
-    // 2. Authorization
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('staff_role')
-      .eq('id', user.id)
-      .single();
-
-    const allowedRoles = ['super_admin', 'admin', 'branch_manager', 'counselor'];
-    if (!profile?.staff_role || !allowedRoles.includes(profile.staff_role)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    // 3. Rate Limiting
-    if (!checkRateLimit(user.id)) {
+    // 2. Rate Limiting
+    if (!checkRateLimit(actor.authUserId)) {
       return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
     }
 
@@ -61,43 +45,107 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid input: ' + parseResult.error.message }, { status: 400 });
     }
     
-    const { to_email, to_phone, subject, message, type } = parseResult.data;
+    const { to_email, to_phone, subject, message } = parseResult.data;
 
-    // TODO: Add Resend API Key and uncomment to enable real emails
-    // import { Resend } from 'resend';
-    // const resend = new Resend(process.env.RESEND_API_KEY);
-    
-    if (to_email) {
-      console.log(`[EMAIL SIMULATION] Sending notification (PII sanitized)`);
-      // await resend.emails.send({
-      //   from: 'admissions@keyabroad.com',
-      //   to: to_email,
-      //   subject: subject,
-      //   html: `<p>${message}</p>`
-      // });
+    if (!to_email && !to_phone) {
+      return NextResponse.json(
+        { success: false, error: 'At least one recipient (to_email or to_phone) is required.' },
+        { status: 400 }
+      );
     }
 
-    // TODO: Add Twilio Account SID and Auth Token to enable real WhatsApp
-    // import twilio from 'twilio';
-    // const client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+    const delivery: {
+      email?: { configured: boolean; delivered: boolean; error?: string };
+      whatsapp?: { configured: boolean; delivered: boolean; error?: string };
+    } = {};
+
+    if (to_email) {
+      const resendKey = process.env.RESEND_API_KEY;
+      if (!resendKey) {
+        delivery.email = {
+          configured: false,
+          delivered: false,
+          error: 'RESEND_API_KEY is not configured.',
+        };
+      } else {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: process.env.RESEND_FROM_EMAIL || 'admissions@keyabroad.com',
+            to: [to_email],
+            subject,
+            html: `<p>${message}</p>`,
+          }),
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          delivery.email = { configured: true, delivered: false, error: errText || 'Resend delivery failed' };
+        } else {
+          delivery.email = { configured: true, delivered: true };
+        }
+      }
+    }
 
     if (to_phone) {
-      console.log(`[WHATSAPP SIMULATION] Sending notification (PII sanitized)`);
-
-      // await client.messages.create({
-      //   body: message,
-      //   from: 'whatsapp:+14155238886', // Twilio Sandbox Number
-      //   to: `whatsapp:${to_phone}`
-      // });
+      const twilioSid = process.env.TWILIO_ACCOUNT_SID;
+      const twilioToken = process.env.TWILIO_AUTH_TOKEN;
+      const twilioFrom = process.env.TWILIO_WHATSAPP_FROM || 'whatsapp:+14155238886';
+      if (!twilioSid || !twilioToken) {
+        delivery.whatsapp = {
+          configured: false,
+          delivered: false,
+          error: 'TWILIO_ACCOUNT_SID or TWILIO_AUTH_TOKEN is not configured.',
+        };
+      } else {
+        const form = new URLSearchParams({
+          Body: message,
+          From: twilioFrom,
+          To: to_phone.startsWith('whatsapp:') ? to_phone : `whatsapp:${to_phone}`,
+        });
+        const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${twilioSid}:${twilioToken}`).toString('base64')}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          delivery.whatsapp = { configured: true, delivered: false, error: errText || 'Twilio delivery failed' };
+        } else {
+          delivery.whatsapp = { configured: true, delivered: true };
+        }
+      }
     }
 
-    return NextResponse.json({ 
-      success: true, 
-      message: 'Notification processed (Simulation Mode active until API keys are provided)' 
-    });
+    const results = Object.values(delivery);
+    const anyDelivered = results.some((r) => r.delivered);
+    const anyConfigured = results.some((r) => r.configured);
 
-  } catch (error: any) {
-    console.error('Notification Error:', error);
-    return NextResponse.json({ success: false, error: 'Internal Server Error' }, { status: 500 });
+    if (!anyConfigured) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Notification provider not configured (missing RESEND_API_KEY / TWILIO credentials).',
+          delivery,
+        },
+        { status: 503 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        success: anyDelivered,
+        delivery,
+      },
+      { status: anyDelivered ? 200 : 502 }
+    );
+  } catch (error: unknown) {
+    return handleApiError(error);
   }
 }
