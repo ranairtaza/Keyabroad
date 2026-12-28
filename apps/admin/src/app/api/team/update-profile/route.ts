@@ -2,14 +2,18 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { resolveCurrentEmployee } from '@/lib/auth/authorization';
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { persistSession: false } }
-);
+function getAdminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!url || !key) {
+    throw new Error('Server configuration error: SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY is missing.');
+  }
+  return createClient(url, key, { auth: { persistSession: false } });
+}
 
 export async function POST(req: Request) {
   try {
+    const supabaseAdmin = getAdminClient();
     const { updateData, employeeId: providedEmployeeId } = await req.json();
     if (!updateData) return NextResponse.json({ error: 'Missing parameters' }, { status: 400 });
 
@@ -19,14 +23,15 @@ export async function POST(req: Request) {
     }
 
     const targetEmployeeId = providedEmployeeId || authResult.teamMemberId;
+    const isPrivileged = ['owner', 'admin', 'operations head'].includes(authResult.role);
 
-    // Allow if owner OR if user is updating their own profile
-    if (authResult.role !== 'owner' && authResult.teamMemberId !== targetEmployeeId) {
+    // Allow if privileged OR if user is updating their own profile
+    if (!isPrivileged && authResult.teamMemberId !== targetEmployeeId) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    // Remove sensitive fields if not owner
-    if (authResult.role !== 'owner') {
+    // Remove sensitive fields if not privileged
+    if (!isPrivileged) {
         delete updateData.email;
         delete updateData.joined;
         delete updateData.salary;

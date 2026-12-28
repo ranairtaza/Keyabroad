@@ -7,6 +7,7 @@ import { supabase } from "@/lib/auth/legacy";
 import toast from "react-hot-toast";
 import { CheckCircle2, Trash2, Plus, X, Save } from "lucide-react";
 import { useRole } from "@/components/RoleContext";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { Input } from "@/lib/ui/components/input";
 
 export default function PipelinePage() {
@@ -79,15 +80,39 @@ export default function PipelinePage() {
     setIsSubmitting(false);
   };
 
-  const handleDelete = async (id: string) => {
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleDelete = (id: string) => {
     if (role !== "owner") {
       toast.error("Access Denied: Only Admin or Owner can delete records.");
       return;
     }
-    if (!window.confirm("Are you sure you want to permanently delete this record?")) return;
-    const { error } = await supabase.from('students').delete().eq('id', id);
-    if (error) toast.error(`Error deleting: ${error.message}`);
-    else { toast.success("Record deleted"); fetchStudents(); }
+    setDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    setIsDeleting(true);
+    try {
+      const response = await fetch('/api/students/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: deleteId }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        toast.error(`Error deleting: ${result?.error || 'Failed to delete record'}`);
+      } else {
+        toast.success("Record deleted");
+        setDeleteId(null);
+        fetchStudents();
+      }
+    } catch (err: any) {
+      toast.error(`Error deleting: ${err.message}`);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const updateStage = async (studentId: string, type: "admissions_stage" | "language_stage", newStage: string) => {
@@ -396,6 +421,15 @@ export default function PipelinePage() {
         )}
       </AnimatePresence>
 
+      <ConfirmDialog
+        isOpen={!!deleteId}
+        title="Delete Student Record?"
+        description="Are you sure you want to permanently delete this record? This cannot be undone."
+        confirmLabel="Delete"
+        isLoading={isDeleting}
+        onCancel={() => setDeleteId(null)}
+        onConfirm={confirmDelete}
+      />
     </motion.div>
   );
 }

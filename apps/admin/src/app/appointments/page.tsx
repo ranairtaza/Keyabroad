@@ -5,6 +5,7 @@ import { Calendar, Clock, User, Phone, CheckCircle2, XCircle, Search, CalendarDa
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/auth/legacy";
 import { useRole } from "@/components/RoleContext";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import toast from "react-hot-toast";
 
 interface Appointment {
@@ -60,15 +61,31 @@ export default function AppointmentsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleDelete = (id: string) => {
     if (role !== "owner") {
       toast.error("Access Denied: Only Admin or Owner can delete records.");
       return;
     }
-    if (!window.confirm("Are you sure you want to permanently delete this appointment?")) return;
-    const { error } = await supabase.from('appointments').delete().eq('id', id);
-    if (error) toast.error(`Error deleting: ${error.message}`);
-    else { toast.success("Appointment deleted"); fetchAppointments(); }
+    setDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    setIsDeleting(true);
+    try {
+      const { error } = await supabase.from('appointments').delete().eq('id', deleteId);
+      if (error) toast.error(`Error deleting: ${error.message}`);
+      else {
+        toast.success("Appointment deleted");
+        setDeleteId(null);
+        fetchAppointments();
+      }
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const today = new Date().toISOString().split('T')[0];
@@ -201,6 +218,15 @@ export default function AppointmentsPage() {
           )}
         </AnimatePresence>
       </div>
+      <ConfirmDialog
+        isOpen={!!deleteId}
+        title="Delete Appointment?"
+        description="Are you sure you want to permanently delete this appointment? This cannot be undone."
+        confirmLabel="Delete"
+        isLoading={isDeleting}
+        onCancel={() => setDeleteId(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

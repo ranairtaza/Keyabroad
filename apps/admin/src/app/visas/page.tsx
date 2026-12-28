@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
 import { useRole } from "@/components/RoleContext";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { Search, Plus, Plane, Calendar, User, FileText, CheckCircle2, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -79,18 +80,25 @@ export default function VisasPage() {
     }
   };
 
+  const [deleteTarget, setDeleteTarget] = useState<{ columnId: string; itemId: string } | null>(null);
+
   const handleDelete = (columnId: string, itemId: string) => {
     if (role !== "owner") {
       toast.error("Access Denied: Only Admin or Owner can delete records.");
       return;
     }
-    if (!window.confirm("Are you sure you want to permanently delete this record?")) return;
-    const column = columns[columnId];
-    const newItems = column.items.filter(item => item.id !== itemId);
+    setDeleteTarget({ columnId, itemId });
+  };
+
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    const column = columns[deleteTarget.columnId];
+    const newItems = column.items.filter(item => item.id !== deleteTarget.itemId);
     setColumns({
       ...columns,
-      [columnId]: { ...column, items: newItems }
+      [deleteTarget.columnId]: { ...column, items: newItems }
     });
+    setDeleteTarget(null);
     toast.success("Visa case deleted successfully");
   };
 
@@ -188,6 +196,14 @@ export default function VisasPage() {
           </div>
         </DragDropContext>
       </div>
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        title="Delete Visa Case?"
+        description="Are you sure you want to permanently delete this visa case? This cannot be undone."
+        confirmLabel="Delete"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

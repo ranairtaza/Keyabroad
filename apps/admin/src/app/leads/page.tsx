@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, Variants, AnimatePresence } from "framer-motion";
 import Hover3DWrapper from "@/components/Hover3DWrapper";
 import { useRole } from "@/components/RoleContext";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { Lock, X, Save, Plus, Download, FileSpreadsheet, CheckSquare, Trash2, ArrowRight } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/auth/client";
@@ -287,15 +288,31 @@ export default function LeadsPage() {
     setIsAddingLead(false);
   };
 
-  const handleDelete = async (id: string) => {
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleDelete = (id: string) => {
     if (role !== "owner") {
       toast.error("Access Denied: Only Admin or Owner can delete leads.");
       return;
     }
-    if (!window.confirm("Are you sure you want to permanently delete this lead?")) return;
-    const { error } = await supabase.from('enquiries').delete().eq('id', id);
-    if (error) toast.error(`Error deleting: ${error.message}`);
-    else { toast.success("Lead deleted"); fetchLeads(); }
+    setDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    setIsDeleting(true);
+    try {
+      const { error } = await supabase.from('enquiries').delete().eq('id', deleteId);
+      if (error) toast.error(`Error deleting: ${error.message}`);
+      else {
+        toast.success("Lead deleted");
+        setDeleteId(null);
+        fetchLeads();
+      }
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const exportPDF = () => {
@@ -752,6 +769,15 @@ export default function LeadsPage() {
           </div>
         )}
       </AnimatePresence>
+      <ConfirmDialog
+        isOpen={!!deleteId}
+        title="Delete Lead?"
+        description="Are you sure you want to permanently delete this lead? This cannot be undone."
+        confirmLabel="Delete"
+        isLoading={isDeleting}
+        onCancel={() => setDeleteId(null)}
+        onConfirm={confirmDelete}
+      />
     </motion.div>
   );
 }

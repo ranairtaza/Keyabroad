@@ -6,10 +6,12 @@ import { Card, CardHeader, CardTitle, CardContent } from '@keyabroad/ui/componen
 import { Button } from '@keyabroad/ui/components/button';
 import { FileSearch, CheckCircle, XCircle } from 'lucide-react';
 import { getDocumentUrl } from '@keyabroad/database';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 export default function DocumentVerificationQueue() {
   const [documents, setDocuments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [rejectDocId, setRejectDocId] = useState<string | null>(null);
   const supabase = createClient();
 
   const fetchDocuments = async () => {
@@ -114,13 +116,7 @@ export default function DocumentVerificationQueue() {
                     </Button>
                     <Button 
                       variant="destructive"
-                      onClick={() => {
-                        const reason = window.prompt("Reason for rejection:");
-                        if (reason !== null) {
-                           // Future enhancement: save reason
-                           handleVerify(doc.id, 'rejected');
-                        }
-                      }}
+                      onClick={() => setRejectDocId(doc.id)}
                     >
                       <XCircle className="w-4 h-4 mr-2" />
                       Reject
@@ -132,6 +128,20 @@ export default function DocumentVerificationQueue() {
           )}
         </CardContent>
       </Card>
+      <ConfirmDialog
+        isOpen={!!rejectDocId}
+        title="Reject Document?"
+        description="Provide an optional reason and confirm rejecting this document."
+        confirmLabel="Reject"
+        promptLabel="Reason for rejection"
+        promptPlaceholder="e.g. Blurry scan or expired document"
+        onCancel={() => setRejectDocId(null)}
+        onConfirm={async () => {
+          if (!rejectDocId) return;
+          await handleVerify(rejectDocId, 'rejected');
+          setRejectDocId(null);
+        }}
+      />
     </div>
   );
 }

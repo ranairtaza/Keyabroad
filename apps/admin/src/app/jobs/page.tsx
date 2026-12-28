@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { Search, Plus, X, Briefcase, MapPin, Building, Activity, FileText } from "lucide-react";
 import { createClient } from "@/lib/auth/client";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import toast from "react-hot-toast";
 
 type Job = {
@@ -71,14 +72,27 @@ export default function JobsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm("Are you sure you want to delete this job posting?")) return;
-    const { error } = await supabase.from('jobs').delete().eq('id', id);
-    if (error) {
-      toast.error("Failed to delete job");
-    } else {
-      toast.success("Job deleted");
-      setJobs(jobs.filter(j => j.id !== id));
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleDelete = (id: string) => {
+    setDeleteId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteId) return;
+    setIsDeleting(true);
+    try {
+      const { error } = await supabase.from('jobs').delete().eq('id', deleteId);
+      if (error) {
+        toast.error("Failed to delete job");
+      } else {
+        toast.success("Job deleted");
+        setJobs(jobs.filter(j => j.id !== deleteId));
+        setDeleteId(null);
+      }
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -213,6 +227,15 @@ export default function JobsPage() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={!!deleteId}
+        title="Delete Job Posting?"
+        description="Are you sure you want to delete this job posting? This cannot be undone."
+        confirmLabel="Delete"
+        isLoading={isDeleting}
+        onCancel={() => setDeleteId(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }
