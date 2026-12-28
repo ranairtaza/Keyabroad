@@ -7,6 +7,7 @@ import { Button } from '@keyabroad/ui/components/button';
 import { FileSearch, CheckCircle, XCircle } from 'lucide-react';
 import { getDocumentUrl } from '@keyabroad/database';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import toast from 'react-hot-toast';
 
 export default function DocumentVerificationQueue() {
   const [documents, setDocuments] = useState<any[]>([]);
@@ -40,19 +41,21 @@ export default function DocumentVerificationQueue() {
     fetchDocuments();
   }, [supabase]);
 
-  const handleVerify = async (docId: string, status: 'verified' | 'rejected') => {
+  const handleVerify = async (docId: string, status: 'verified' | 'rejected', rejectionReason?: string) => {
     const { error } = await supabase
       .from('student_documents')
       .update({ 
         verification_status: status,
-        verified_at: new Date().toISOString()
+        verified_at: new Date().toISOString(),
+        ...(status === 'rejected' ? { rejection_reason: rejectionReason?.trim() || null } : { rejection_reason: null }),
       })
       .eq('id', docId);
 
     if (!error) {
+      toast.success(`Document ${status === 'verified' ? 'approved' : 'rejected'}`);
       fetchDocuments(); // refresh queue
     } else {
-      alert('Failed to update document status');
+      toast.error(`Failed to update document status: ${error.message}`);
     }
   };
 
@@ -60,8 +63,8 @@ export default function DocumentVerificationQueue() {
     try {
       const url = await getDocumentUrl(supabase, storagePath);
       window.open(url, '_blank');
-    } catch (err) {
-      alert('Failed to securely retrieve document');
+    } catch {
+      toast.error('Failed to securely retrieve document');
     }
   };
 
@@ -136,9 +139,9 @@ export default function DocumentVerificationQueue() {
         promptLabel="Reason for rejection"
         promptPlaceholder="e.g. Blurry scan or expired document"
         onCancel={() => setRejectDocId(null)}
-        onConfirm={async () => {
+        onConfirm={async (reason) => {
           if (!rejectDocId) return;
-          await handleVerify(rejectDocId, 'rejected');
+          await handleVerify(rejectDocId, 'rejected', reason);
           setRejectDocId(null);
         }}
       />
