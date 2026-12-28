@@ -65,11 +65,14 @@ export default function MasterRecordsPage() {
         }
         return null;
       }
-      const parts = trimmed.split(/[-/]/);
+      const parts = trimmed.split(/[-/.]/);
       if (parts.length === 3 && parts.every((p) => /^\d+$/.test(p))) {
         const p1 = parseInt(parts[0], 10);
         const p2 = parseInt(parts[1], 10);
-        const p3 = parseInt(parts[2], 10);
+        let p3 = parseInt(parts[2], 10);
+        if (p1 <= 31 && p3 < 100) {
+          p3 += 2000;
+        }
         let manualDate: Date;
         if (p1 > 31) manualDate = new Date(p1, p2 - 1, p3); // YYYY-MM-DD
         else if (p2 > 12 || p1 > 12) manualDate = new Date(p3, p2 - 1, p1); // DD/MM/YYYY
@@ -85,6 +88,23 @@ export default function MasterRecordsPage() {
       }
     }
     return null;
+  };
+
+  const getRecordDate = (record: any): Date | null => {
+    const primary = parseValidDate(record?.created_at);
+    if (primary) return primary;
+    const secondary = parseValidDate(record?.date);
+    if (secondary) return secondary;
+    if (record?.custom_fields && typeof record.custom_fields === 'object') {
+      for (const key of Object.keys(record.custom_fields)) {
+        const norm = normalizeHeader(key);
+        if (norm === 'v date' || norm === 'date' || norm === 'visit date') {
+          const cfDate = parseValidDate(record.custom_fields[key]);
+          if (cfDate) return cfDate;
+        }
+      }
+    }
+    return parseValidDate(record?.updated_at);
   };
 
   const getCustomFieldValue = (record: any, matcher: (key: string) => boolean): string => {
@@ -117,7 +137,7 @@ export default function MasterRecordsPage() {
   const availableMonths = useMemo(() => {
     const months = new Set<string>();
     records.forEach(r => {
-      const d = parseValidDate(r.created_at || r.date);
+      const d = getRecordDate(r);
       if (d) {
         months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
       }
@@ -153,7 +173,7 @@ export default function MasterRecordsPage() {
     let prevTotal = 0;
 
     records.forEach(r => {
-      const date = parseValidDate(r.created_at || r.date);
+      const date = getRecordDate(r);
       if (!date) return;
       const isCurrent = date.getMonth() === targetMonth && date.getFullYear() === targetYear;
       const isPrev = date.getMonth() === prevMonth && date.getFullYear() === prevYear;
@@ -200,7 +220,8 @@ export default function MasterRecordsPage() {
       const { data: studentsData, error: stuErr } = await supabase
         .from('students')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .range(0, 4999);
         
       if (stuErr) throw stuErr;
 
@@ -294,7 +315,7 @@ export default function MasterRecordsPage() {
 
   const exportExcel = () => {
     const formattedData = filteredRecords.map((r, index) => {
-      const vDate = parseValidDate(r.created_at || r.date);
+      const vDate = getRecordDate(r);
       const followUpVal = followUps[r.name] || getCustomFieldValue(r, isFollowUpKey) || 'None';
       const commentsVal = r.comments || r.notes || getCustomFieldValue(r, isCommentsKey) || '';
 
@@ -459,7 +480,7 @@ export default function MasterRecordsPage() {
       r.phone?.includes(searchTerm) ||
       r.ticket_number?.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const rDate = parseValidDate(r.created_at || r.date);
+    const rDate = getRecordDate(r);
     const matchesStart = startDate ? (rDate ? rDate >= new Date(startDate) : false) : true;
     
     // Add 1 day to endDate to make it inclusive of the entire end date
@@ -551,8 +572,13 @@ export default function MasterRecordsPage() {
         </div>
       </div>
 
-      <div className="flex items-center justify-between shrink-0 px-1">
-        <h3 className="text-lg font-bold text-slate-800 dark:text-white">Monthly Performance Snapshot</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 px-1">
+        <div className="flex items-center gap-3">
+          <h3 className="text-lg font-bold text-slate-800 dark:text-white">Monthly Performance Snapshot</h3>
+          <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700">
+            Total Records: {records.length}{filteredRecords.length !== records.length ? ` (Showing ${filteredRecords.length})` : ''}
+          </span>
+        </div>
         <select 
           className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 px-3 py-1.5 rounded-lg text-sm font-medium focus:ring-2 focus:ring-emerald-500 outline-none shadow-sm cursor-pointer"
           value={selectedStatsMonth}
@@ -644,7 +670,7 @@ export default function MasterRecordsPage() {
                 <tr><td colSpan={17 + customColumns.length} className="text-center py-8 text-slate-500">No records found.</td></tr>
               ) : (
                 filteredRecords.map((r, idx) => {
-                  const vDate = parseValidDate(r.created_at || r.date);
+                  const vDate = getRecordDate(r);
                   const followUpText = followUps[r.name] || getCustomFieldValue(r, isFollowUpKey);
                   const commentsText = r.comments || r.notes || getCustomFieldValue(r, isCommentsKey);
                   const isOdd = idx % 2 === 1;
