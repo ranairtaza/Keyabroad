@@ -284,7 +284,7 @@ export default function Sidebar() {
 
   const getLinkClasses = (href: string, exact = true) => {
     const isActive = exact ? pathname === href : pathname.startsWith(href);
-    return `group relative flex items-center justify-start md:justify-center lg:justify-start gap-3 px-3 py-2.5 rounded-xl transition-all duration-150 font-medium text-sm ${
+    return `group relative flex items-center justify-start md:justify-center lg:justify-start gap-3 px-3 py-2.5 rounded-xl transition-all duration-150 font-medium text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
       isActive
         ? "bg-white dark:bg-slate-800 text-slate-950 dark:text-white font-semibold shadow-sm border border-slate-200/90 dark:border-slate-700 ring-1 ring-slate-900/5 before:absolute before:left-0 before:top-2 before:bottom-2 before:w-1 before:bg-blue-600 before:rounded-r-full"
         : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/60"
