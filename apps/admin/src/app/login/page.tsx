@@ -19,8 +19,8 @@ export default function LoginPage() {
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    const emailValue = formData.get("email") as string;
-    const passwordValue = formData.get("password") as string;
+    const emailValue = ((formData.get("email") as string) || email).trim();
+    const passwordValue = (formData.get("password") as string) || password;
     
     setLoading(true);
     
@@ -33,8 +33,10 @@ export default function LoginPage() {
       if (error) {
         toast.error(error.message);
       } else {
+        await supabase.auth.getSession();
         toast.success("Welcome back to KeyAbroad Workspace!");
-        window.location.href = "/";
+        router.refresh();
+        window.location.assign("/");
       }
     } catch (err: any) {
       toast.error(err.message || "A network error occurred. Please try again.");
@@ -119,7 +121,8 @@ export default function LoginPage() {
                   type="email" 
                   name="email"
                   required
-                  defaultValue={email}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@keyabroad.com"
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-slate-900 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                 />
@@ -137,7 +140,8 @@ export default function LoginPage() {
                   type="password" 
                   name="password"
                   required
-                  defaultValue={password}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-slate-900 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                 />

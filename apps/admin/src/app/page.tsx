@@ -60,11 +60,10 @@ export default function Dashboard() {
           supabase.from('appointments').select('*').order('created_at', { ascending: false }).limit(5),
           supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(10),
           supabase
-            .from('crm_tasks')
-            .select('*, crm_leads(full_name, phone)')
-            .eq('task_type', 'follow_up')
-            .neq('status', 'completed')
-            .order('due_date', { ascending: true })
+            .from('follow_ups')
+            .select('*')
+            .eq('status', 'pending')
+            .order('follow_up_date', { ascending: true })
             .limit(10),
         ]);
 
@@ -285,12 +284,12 @@ export default function Dashboard() {
                     followUps.map((fu, index) => (
                       <motion.div key={fu.id || index} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(index * 0.04, 0.25) }} className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
                         <div className="flex justify-between items-start mb-2">
-                          <h4 className="font-bold text-sm text-slate-900 dark:text-white">{fu.crm_leads?.full_name || fu.title || 'Follow Up'}</h4>
-                          <span className="text-[10px] uppercase font-bold text-slate-500 bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-full">{fu.assigned_to_id || 'System'}</span>
+                          <h4 className="font-bold text-sm text-slate-900 dark:text-white">{fu.student_name || fu.crm_leads?.full_name || fu.title || 'Follow Up'}</h4>
+                          <span className="text-[10px] uppercase font-bold text-slate-500 bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded-full">{fu.counselor_name || fu.assigned_to_id || 'System'}</span>
                         </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 mb-2">{fu.description}</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 mb-2">{fu.notes || fu.description}</p>
                         <div className="flex items-center gap-2 text-xs font-medium text-slate-500 bg-white dark:bg-slate-900 p-2 rounded-lg border border-slate-200 dark:border-slate-700">
-                          <Phone size={12} className="text-primary" /> {fu.crm_leads?.phone || 'No phone'}
+                          <Phone size={12} className="text-primary" /> {fu.phone || fu.crm_leads?.phone || 'No phone'}
                         </div>
                       </motion.div>
                     ))

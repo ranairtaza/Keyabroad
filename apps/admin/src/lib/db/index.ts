@@ -12,7 +12,15 @@
 export const STAFF_ROLES = [
   'owner',
   'super_admin',
+  'super admin',
   'admin',
+  'operations_head',
+  'operations head',
+  'operation head',
+  'operation_head',
+  'hr',
+  'hr_manager',
+  'hr manager',
   'branch_manager',
   'counselor',
   'admission_officer',
@@ -20,7 +28,10 @@ export const STAFF_ROLES = [
   'content_manager',
   'marketing_staff',
   'finance_staff',
+  'accountant',
   'intern',
+  'employee',
+  'staff',
 ] as const;
 
 export type StaffRole = (typeof STAFF_ROLES)[number];
