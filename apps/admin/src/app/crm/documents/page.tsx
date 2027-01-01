@@ -1,59 +1,60 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { createClient } from '@keyabroad/auth/client';
+import { useState, useEffect, useCallback } from 'react';
+import { createClient } from '@/lib/auth/client';
 import { Card, CardHeader, CardTitle, CardContent } from '@keyabroad/ui/components/card';
 import { Button } from '@keyabroad/ui/components/button';
 import { FileSearch, CheckCircle, XCircle } from 'lucide-react';
 import { getDocumentUrl } from '@keyabroad/database';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import toast from 'react-hot-toast';
+import {
+  type StudentDocumentQueueRow,
+  STUDENT_DOCUMENTS_QUEUE_SELECT,
+  getDocumentTypeName,
+  getStudentDisplayName,
+  formatDocumentUploadDate,
+  buildDocumentVerificationUpdate,
+} from './utils';
 
 export default function DocumentVerificationQueue() {
-  const [documents, setDocuments] = useState<any[]>([]);
+  const [documents, setDocuments] = useState<StudentDocumentQueueRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [rejectDocId, setRejectDocId] = useState<string | null>(null);
   const supabase = createClient();
 
-  const fetchDocuments = async () => {
+  const fetchDocuments = useCallback(async () => {
     setLoading(true);
+    setFetchError(null);
     const { data, error } = await supabase
       .from('student_documents')
-      .select(`
-        id, 
-        file_name, 
-        storage_path, 
-        verification_status, 
-        created_at,
-        document_types(name),
-        students(full_name, user_id)
-      `)
+      .select(STUDENT_DOCUMENTS_QUEUE_SELECT)
       .eq('verification_status', 'pending')
       .order('created_at', { ascending: true });
 
-    if (!error && data) {
-      setDocuments(data);
+    if (error) {
+      setFetchError(error.message);
+      toast.error(`Failed to load document queue: ${error.message}`);
+    } else {
+      setDocuments((data as StudentDocumentQueueRow[]) || []);
     }
     setLoading(false);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchDocuments();
-  }, [supabase]);
+  }, [fetchDocuments]);
 
   const handleVerify = async (docId: string, status: 'verified' | 'rejected', rejectionReason?: string) => {
     const { error } = await supabase
       .from('student_documents')
-      .update({ 
-        verification_status: status,
-        verified_at: new Date().toISOString(),
-        ...(status === 'rejected' ? { rejection_reason: rejectionReason?.trim() || null } : { rejection_reason: null }),
-      })
+      .update(buildDocumentVerificationUpdate(status, rejectionReason))
       .eq('id', docId);
 
     if (!error) {
       toast.success(`Document ${status === 'verified' ? 'approved' : 'rejected'}`);
-      fetchDocuments(); // refresh queue
+      fetchDocuments();
     } else {
       toast.error(`Failed to update document status: ${error.message}`);
     }
@@ -77,7 +78,9 @@ export default function DocumentVerificationQueue() {
             Review and verify student compliance documents.
           </p>
         </div>
-        <Button onClick={fetchDocuments} variant="outline">Refresh Queue</Button>
+        <Button onClick={fetchDocuments} variant="outline" disabled={loading}>
+          Refresh Queue
+        </Button>
       </div>
 
       <Card>
@@ -90,20 +93,24 @@ export default function DocumentVerificationQueue() {
         <CardContent>
           {loading ? (
             <div className="text-center py-8">Loading queue...</div>
+          ) : fetchError ? (
+            <div className="text-center py-8 text-red-600 bg-red-50 dark:bg-red-950/30 rounded-lg border border-red-200 dark:border-red-900/50">
+              Unable to load verification queue: {fetchError}
+            </div>
           ) : documents.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground bg-slate-50 rounded-lg">
+            <div className="text-center py-12 text-muted-foreground bg-slate-50 dark:bg-slate-900/50 rounded-lg">
               No pending documents require verification at this time.
             </div>
           ) : (
             <div className="space-y-4">
               {documents.map(doc => (
-                <div key={doc.id} className="p-4 border rounded-lg flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white shadow-sm">
+                <div key={doc.id} className="p-4 border rounded-lg flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-slate-900 shadow-sm">
                   <div>
-                    <h3 className="font-bold text-lg">{doc.document_types?.name}</h3>
+                    <h3 className="font-bold text-lg">{getDocumentTypeName(doc)}</h3>
                     <p className="text-sm text-slate-500">
-                      Student: {doc.students?.full_name} <br/>
-                      File: {doc.file_name} <br/>
-                      Uploaded: {new Date(doc.created_at).toLocaleDateString()}
+                      Student: {getStudentDisplayName(doc)} <br/>
+                      File: {doc.file_name || 'Unnamed file'} <br/>
+                      Uploaded: {formatDocumentUploadDate(doc.created_at)}
                     </p>
                   </div>
                   <div className="flex gap-2">

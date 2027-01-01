@@ -7,6 +7,7 @@ import { Toaster } from "react-hot-toast";
 import CustomCursor from "@/components/CustomCursor";
 import Header from "@/components/Header";
 import { Analytics } from "@vercel/analytics/next";
+import { isVercelAnalyticsEnabled } from "@/lib/analytics-config";
 
 import { RoleProvider } from "@/components/RoleContext";
 import { ThemeProvider } from "@/components/ThemeContext";
@@ -70,7 +71,9 @@ export default function RootLayout({
             </SidebarProvider>
           </RoleProvider>
         </ThemeProvider>
-        <Analytics />
+        {isVercelAnalyticsEnabled(process.env.NEXT_PUBLIC_ENABLE_VERCEL_ANALYTICS) ? (
+          <Analytics />
+        ) : null}
       </body>
     </html>
   );

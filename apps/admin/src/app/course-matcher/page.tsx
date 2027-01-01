@@ -6,19 +6,14 @@ import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/auth/legacy";
 import { useRole } from "@/components/RoleContext";
 import toast from "react-hot-toast";
+import {
+  type UniversityRecord,
+  formatTuitionFee,
+  filterUniversities,
+  buildUniversityRequirementsPrompt,
+} from "./utils";
 
-interface University {
-  id: string;
-  name: string;
-  country: string;
-  tuition_fee: number;
-  min_ielts: number;
-  min_pte: number;
-  subjects_offered: string[];
-  intakes: string[];
-  gpa_requirement: string;
-  work_rights: string;
-}
+type University = UniversityRecord;
 
 export default function CourseMatcherPage() {
   const { role } = useRole();
@@ -111,13 +106,7 @@ export default function CourseMatcherPage() {
     }
 
     setEvaluatingUni(uni.id);
-    const requirements = `Tuition Fee: $${uni.tuition_fee}
-Minimum IELTS: ${uni.min_ielts}
-Minimum PTE: ${uni.min_pte}
-Subjects Offered: ${uni.subjects_offered.join(', ')}
-Intakes: ${uni.intakes?.join(', ') || 'N/A'}
-GPA Required: ${uni.gpa_requirement || 'N/A'}
-Work Rights: ${uni.work_rights || 'N/A'}`;
+    const requirements = buildUniversityRequirementsPrompt(uni);
 
     try {
       const res = await fetch('/api/ai/matcher', {
@@ -138,16 +127,24 @@ Work Rights: ${uni.work_rights || 'N/A'}`;
     }
   };
 
-  const filteredUnis = universities.filter(u => {
-    if (country !== "All" && u.country !== country) return false;
-    if (budget !== "" && u.tuition_fee > Number(budget)) return false;
-    if (ielts !== "" && u.min_ielts > Number(ielts)) return false;
-    if (pte !== "" && u.min_pte > Number(pte)) return false;
-    if (subject !== "" && !u.subjects_offered.some(sub => sub.toLowerCase().includes(subject.toLowerCase()))) return false;
-    return true;
+  const filteredUnis = filterUniversities(universities, {
+    country,
+    budget,
+    subject,
+    ielts,
+    pte,
   });
 
-  const uniqueCountries = ["All", ...Array.from(new Set(universities.map(u => u.country)))];
+  const uniqueCountries = [
+    "All",
+    ...Array.from(
+      new Set(
+        universities
+          .map((u) => u.country)
+          .filter((c): c is string => typeof c === "string" && c.trim() !== "")
+      )
+    ),
+  ];
 
   return (
     <div className="max-w-7xl mx-auto space-y-8">
@@ -314,7 +311,7 @@ Work Rights: ${uni.work_rights || 'N/A'}`;
                           {uni.name}
                         </h4>
                         <div className="flex items-center gap-1 text-sm text-slate-400 mt-1">
-                          <MapPin size={14} /> {uni.country}
+                          <MapPin size={14} /> {uni.country || "Not specified"}
                         </div>
                       </div>
                     </div>
@@ -322,17 +319,17 @@ Work Rights: ${uni.work_rights || 'N/A'}`;
                     <div className="grid grid-cols-2 gap-3 mb-4 relative z-10">
                       <div className="bg-slate-950 rounded-lg p-2.5 border border-slate-800">
                         <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-0.5">Tuition Fee</div>
-                        <div className="font-semibold text-green-400">${uni.tuition_fee.toLocaleString()}</div>
+                        <div className="font-semibold text-green-400">{formatTuitionFee(uni.tuition_fee)}</div>
                       </div>
                       <div className="bg-slate-950 rounded-lg p-2.5 border border-slate-800 flex justify-around">
                         <div>
                           <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-0.5">IELTS</div>
-                          <div className="font-semibold text-white">{uni.min_ielts}</div>
+                          <div className="font-semibold text-white">{uni.min_ielts ?? "N/A"}</div>
                         </div>
                         <div className="w-px bg-slate-800 h-full"></div>
                         <div>
                           <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-0.5">PTE</div>
-                          <div className="font-semibold text-white">{uni.min_pte}</div>
+                          <div className="font-semibold text-white">{uni.min_pte ?? "N/A"}</div>
                         </div>
                       </div>
                     </div>
@@ -340,7 +337,7 @@ Work Rights: ${uni.work_rights || 'N/A'}`;
                     <div className="grid grid-cols-2 gap-3 mb-4 relative z-10">
                       <div className="bg-slate-950 rounded-lg p-2.5 border border-slate-800">
                         <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-0.5">Intakes</div>
-                        <div className="font-semibold text-white text-sm truncate">{uni.intakes?.join(', ') || 'N/A'}</div>
+                        <div className="font-semibold text-white text-sm truncate">{Array.isArray(uni.intakes) && uni.intakes.length > 0 ? uni.intakes.join(', ') : 'N/A'}</div>
                       </div>
                       <div className="bg-slate-950 rounded-lg p-2.5 border border-slate-800 flex justify-around">
                         <div>
@@ -358,11 +355,15 @@ Work Rights: ${uni.work_rights || 'N/A'}`;
                     <div className="relative z-10 mb-6">
                       <div className="text-[10px] text-slate-500 uppercase tracking-wider mb-2">Key Subjects</div>
                       <div className="flex flex-wrap gap-1.5">
-                        {uni.subjects_offered.map(sub => (
-                          <span key={sub} className="text-xs bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full border border-slate-700">
-                            {sub}
-                          </span>
-                        ))}
+                        {Array.isArray(uni.subjects_offered) && uni.subjects_offered.length > 0 ? (
+                          uni.subjects_offered.map(sub => (
+                            <span key={sub} className="text-xs bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full border border-slate-700">
+                              {sub}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs text-slate-500">Not specified</span>
+                        )}
                       </div>
                     </div>
 
@@ -450,27 +451,27 @@ Work Rights: ${uni.work_rights || 'N/A'}`;
 
                 {/* Criteria Breakdown */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {matchResult.matched_criteria.length > 0 && (
+                  {(matchResult.matched_criteria ?? []).length > 0 && (
                     <div>
                        <h4 className="text-xs font-bold text-green-500 uppercase tracking-wider mb-2">Matched Criteria</h4>
                        <ul className="list-disc list-inside text-sm text-slate-300 space-y-1">
-                         {matchResult.matched_criteria.map((c: string, i: number) => <li key={i}>{c}</li>)}
+                         {(matchResult.matched_criteria ?? []).map((c: string, i: number) => <li key={i}>{c}</li>)}
                        </ul>
                     </div>
                   )}
-                  {matchResult.failed_criteria.length > 0 && (
+                  {(matchResult.failed_criteria ?? []).length > 0 && (
                     <div>
                        <h4 className="text-xs font-bold text-red-500 uppercase tracking-wider mb-2">Failed Criteria</h4>
                        <ul className="list-disc list-inside text-sm text-slate-300 space-y-1">
-                         {matchResult.failed_criteria.map((c: string, i: number) => <li key={i}>{c}</li>)}
+                         {(matchResult.failed_criteria ?? []).map((c: string, i: number) => <li key={i}>{c}</li>)}
                        </ul>
                     </div>
                   )}
-                  {matchResult.unknown_criteria.length > 0 && (
+                  {(matchResult.unknown_criteria ?? []).length > 0 && (
                     <div className="md:col-span-2">
                        <h4 className="text-xs font-bold text-yellow-500 uppercase tracking-wider mb-2">Missing Information</h4>
                        <ul className="list-disc list-inside text-sm text-slate-300 space-y-1">
-                         {matchResult.unknown_criteria.map((c: string, i: number) => <li key={i}>{c}</li>)}
+                         {(matchResult.unknown_criteria ?? []).map((c: string, i: number) => <li key={i}>{c}</li>)}
                        </ul>
                     </div>
                   )}
